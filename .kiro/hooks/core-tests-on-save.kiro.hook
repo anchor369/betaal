@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "name": "Run core tests on save",
+  "description": "Whenever a file in packages/core changes, run its unit and property tests and fix failures before continuing.",
+  "version": "1",
+  "when": {
+    "type": "fileEdited",
+    "patterns": ["packages/core/**/*.ts"]
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "A file in packages/core was just edited. Run `npm test --workspace packages/core`. If any unit or fast-check property test fails, show the shrunk counterexample, explain the root cause in one sentence, and fix the code (not the test) unless the test contradicts the spec in .kiro/specs. Log any bug found by a property test to docs/pbt-findings.md with date, property, counterexample and fix — this feeds the Kiroween write-up."
+  }
+}
