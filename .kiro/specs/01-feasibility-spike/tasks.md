@@ -1,13 +1,13 @@
 # Tasks: Feasibility Spike
 
-- [ ] 1. Scaffold monorepo
+- [x] 1. Scaffold monorepo
   - [x] 1.1 Create `apps/web` (Vite + React + TS + Tailwind) and `packages/core` (TS library) with npm workspaces
   - [x] 1.2 Add Vitest + fast-check to `packages/core`; one passing sample test
-  - [-] 1.3 Add MIT LICENSE, README stub, `.gitignore` (must NOT ignore `.kiro/`); push to public GitHub repo
+  - [x] 1.3 Add MIT LICENSE, README stub, `.gitignore` (must NOT ignore `.kiro/`); push to public GitHub repo
   - _Requirements: setup_
 
 - [ ] 2. Pure detection math in `packages/core/detect`
-  - [~] 2.1 `cosine.ts` + unit tests + property test 1
+  - [-] 2.1 `cosine.ts` + unit tests + property test 1
   - [~] 2.2 `prototypes.ts` (mean embedding, threshold rule) + property test 2
   - [~] 2.3 `debounce.ts` state machine + property test 3
   - [~] 2.4 `rms.ts` + property test 5
