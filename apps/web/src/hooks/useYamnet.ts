@@ -6,7 +6,7 @@
  * network download.
  *
  * Model source:
- *   https://tfhub.dev/google/tfjs-model/yamnet/tfjs/1/default/1
+ * /models/yamnet/model.json (self-hosted in public/)
  *
  * Input:  Float32Array of exactly 15 600 samples at 16 kHz
  * Output: { scores: Float32Array (521 classes), embedding: Float32Array (1024-d) }
@@ -21,10 +21,9 @@
 import { useRef, useState, useCallback, useEffect } from 'react'
 import * as tf from '@tensorflow/tfjs'
 
-const YAMNET_URL =
-  'https://tfhub.dev/google/tfjs-model/yamnet/tfjs/1/default/1'
+const YAMNET_URL = '/models/yamnet/model.json'
 // IndexedDB URI used by tfjs's built-in browser storage handler
-const IDB_CACHE_URL = 'indexeddb://yamnet-v1'
+const IDB_CACHE_URL = 'indexeddb://yamnet'
 
 export type YamnetLoadState = 'idle' | 'loading' | 'ready' | 'error'
 
@@ -89,7 +88,6 @@ export function useYamnet(): UseYamnetReturn {
         // Not in cache — download from TFHub
         console.log('[useYamnet] Cache miss — downloading from TFHub')
         model = await tf.loadGraphModel(YAMNET_URL, {
-          fromTFHub: true,
           onProgress: (fraction) => {
             setLoadProgress(Math.round(fraction * 100))
           },
