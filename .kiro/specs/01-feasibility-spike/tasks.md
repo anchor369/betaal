@@ -37,6 +37,6 @@
   - _Requirements: 5, 6_
 
 - [ ] 7. Deploy & field test
-  - [-] 7.1 Deploy to Vercel (HTTPS required for mic/motion)
-  - [~] 7.2 Test on Nothing Phone (1): cooker whistle (≥10 whistles), mixer (vibration), washing machine (vibration), doorbell/beep (sound)
-  - [~] 7.3 Record results in `docs/feasibility.md` and decide GO / PARTIAL / NO-GO
+  - [x] 7.1 Deploy to Vercel (HTTPS required for mic/motion)
+  - [ ] 7.2 Test on Nothing Phone (1): cooker whistle (≥10 whistles), mixer (vibration), washing machine (vibration), doorbell/beep (sound)
+  - [ ] 7.3 Record results in `docs/feasibility.md` and decide GO / PARTIAL / NO-GO
