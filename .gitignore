@@ -34,3 +34,5 @@ yarn-debug.log*
 yarn-error.log*
 
 # Note: .kiro/ is intentionally NOT ignored — it must be tracked in git
+
+.vercel

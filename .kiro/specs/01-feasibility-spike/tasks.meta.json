@@ -62,6 +62,11 @@
         "executionId": "017b2776-8792-48dc-8cca-729388515c63",
         "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
         "timestamp": 1795978984952
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795979306376
       }
     ],
     "2.2 `prototypes.ts` (mean embedding, threshold rule) + property test 2": [
@@ -69,6 +74,16 @@
         "executionId": "017b2776-8792-48dc-8cca-729388515c63",
         "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
         "timestamp": 1795978300091
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795979311421
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795979384698
       }
     ],
     "2.3 `debounce.ts` state machine + property test 3": [
@@ -76,6 +91,16 @@
         "executionId": "017b2776-8792-48dc-8cca-729388515c63",
         "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
         "timestamp": 1795978300165
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795979389602
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795979486408
       }
     ],
     "2.4 `rms.ts` + property test 5": [
@@ -83,6 +108,16 @@
         "executionId": "017b2776-8792-48dc-8cca-729388515c63",
         "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
         "timestamp": 1795978300250
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795979491181
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795979554133
       }
     ],
     "2.5 `hysteresis.ts` + property test 4": [
@@ -90,6 +125,16 @@
         "executionId": "017b2776-8792-48dc-8cca-729388515c63",
         "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
         "timestamp": 1795978300333
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795979556729
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795979655901
       }
     ],
     "3.1 getUserMedia with processing disabled; level meter": [
@@ -97,6 +142,16 @@
         "executionId": "017b2776-8792-48dc-8cca-729388515c63",
         "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
         "timestamp": 1795978300406
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795979661753
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795980213647
       }
     ],
     "3.2 Resample to 16 kHz mono, frame 0.975 s with 0.5 s hop": [
@@ -104,6 +159,16 @@
         "executionId": "017b2776-8792-48dc-8cca-729388515c63",
         "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
         "timestamp": 1795978300489
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795980217103
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795980332853
       }
     ],
     "3.3 Load YAMNet in tfjs (WebGL), show load progress, cache model": [
@@ -111,6 +176,16 @@
         "executionId": "017b2776-8792-48dc-8cca-729388515c63",
         "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
         "timestamp": 1795978300575
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795980335675
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795980780115
       }
     ],
     "3.4 Show top-3 classes + inference time per frame": [
@@ -118,6 +193,16 @@
         "executionId": "017b2776-8792-48dc-8cca-729388515c63",
         "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
         "timestamp": 1795978300669
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795980783041
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795980873336
       }
     ],
     "4.1 Teach flow: name → record 3 samples → prototype → localStorage": [
@@ -125,6 +210,16 @@
         "executionId": "017b2776-8792-48dc-8cca-729388515c63",
         "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
         "timestamp": 1795978300742
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795980879041
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795981019963
       }
     ],
     "4.2 Live matching with debounce; per-label counters": [
@@ -132,6 +227,16 @@
         "executionId": "017b2776-8792-48dc-8cca-729388515c63",
         "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
         "timestamp": 1795978300816
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795981022829
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795981118495
       }
     ],
     "5.1 devicemotion subscription; show measured Hz": [
@@ -139,6 +244,16 @@
         "executionId": "017b2776-8792-48dc-8cca-729388515c63",
         "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
         "timestamp": 1795978300903
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795981124409
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1796013202729
       }
     ],
     "5.2 Calibrate idle/running; live state, RMS, time-in-state": [
@@ -146,6 +261,16 @@
         "executionId": "017b2776-8792-48dc-8cca-729388515c63",
         "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
         "timestamp": 1795978300971
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1796013207197
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1796013483238
       }
     ],
     "6.1 Screen Wake Lock with release warning": [
@@ -153,6 +278,16 @@
         "executionId": "017b2776-8792-48dc-8cca-729388515c63",
         "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
         "timestamp": 1795978301065
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1796013491118
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1796013663364
       }
     ],
     "6.2 \"I heard it\" button; TP/FP/FN counters; JSON export": [
@@ -160,6 +295,16 @@
         "executionId": "017b2776-8792-48dc-8cca-729388515c63",
         "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
         "timestamp": 1795978301133
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1796013675335
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1796013951283
       }
     ],
     "7.1 Deploy to Vercel (HTTPS required for mic/motion)": [
@@ -167,6 +312,11 @@
         "executionId": "017b2776-8792-48dc-8cca-729388515c63",
         "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
         "timestamp": 1795978301206
+      },
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1796013958795
       }
     ],
     "7.2 Test on Nothing Phone (1): cooker whistle (≥10 whistles), mixer (vibration), washing machine (vibration), doorbell/beep (sound)": [
@@ -188,6 +338,41 @@
         "executionId": "017b2776-8792-48dc-8cca-729388515c63",
         "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
         "timestamp": 1795978979463
+      }
+    ],
+    "2. Pure detection math in `packages/core/detect`": [
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795979655967
+      }
+    ],
+    "3. Audio pipeline on `/spike`": [
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795980873400
+      }
+    ],
+    "4. Teach + recognise": [
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1795981118568
+      }
+    ],
+    "5. Motion pipeline": [
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1796013483429
+      }
+    ],
+    "6. Wake lock + measurement log": [
+      {
+        "executionId": "017b2776-8792-48dc-8cca-729388515c63",
+        "chatSessionId": "sess_901a1eec-bbd9-4679-9f79-8074aa688b73",
+        "timestamp": 1796013951431
       }
     ]
   }
