@@ -204,10 +204,32 @@ it("alertMessage sound_count en cooker → Turn off the stove", () => {
   expect(text).toContain("Turn off the stove")
 })
 
-it("alertMessage sound_count hi cooker → does NOT say stove", () => {
+it("alertMessage sound_count hi cooker → tells you to turn off the gas", () => {
   const rule = soundCountRule(3)
   const text = alertMessage(makeAlert(rule, { count: 3 }), rule, { s1: "cooker whistle" }, HI)
-  expect(text.toLowerCase()).not.toContain("stove")
+  expect(text).toContain("गैस बंद करो")
+})
+
+it("alertMessage sound_count kn cooker → tells you to turn off the gas", () => {
+  const rule = soundCountRule(3)
+  const text = alertMessage(makeAlert(rule, { count: 3 }), rule, { s1: "cooker whistle" }, KN)
+  expect(text).toContain("ಗ್ಯಾಸ್ ಆಫ್ ಮಾಡಿ")
+})
+
+it("cooker detected when the sound is named in Hindi or Kannada", () => {
+  const rule = soundCountRule(3)
+  const hi = alertMessage(makeAlert(rule, { count: 3 }), rule, { s1: "कुकर की सीटी" }, HI)
+  const kn = alertMessage(makeAlert(rule, { count: 3 }), rule, { s1: "ಕುಕ್ಕರ್ ಸೀಟಿ" }, KN)
+  expect(hi).toContain("गैस बंद करो")
+  expect(kn).toContain("ಗ್ಯಾಸ್ ಆಫ್ ಮಾಡಿ")
+})
+
+it("non-cooker sound gets no gas tip in any language", () => {
+  const rule = soundCountRule(2)
+  for (const lang of [EN, HI, KN]) {
+    const text = alertMessage(makeAlert(rule, { count: 2 }), rule, { s1: "doorbell" }, lang)
+    expect(text).not.toMatch(/stove|गैस|ಗ್ಯಾಸ್/)
+  }
 })
 
 it("alertMessage sound_count en whistle → Turn off the stove", () => {
@@ -239,13 +261,13 @@ it("describeRule missing name falls back to generic machine (en)", () => {
 it("describeRule missing name falls back to Hindi sound fallback", () => {
   const rule = soundHeardRule()
   const text = describeRule(rule, {}, HI)
-  expect(text).toContain("ध्वनि")
+  expect(text).toContain("किसी चीज़ की आवाज़")
 })
 
 it("describeRule missing name falls back to Kannada machine fallback", () => {
   const rule = cycleDoneRule()
   const text = describeRule(rule, {}, KN)
-  expect(text).toContain("ಯಂತ್ರ")
+  expect(text).toContain("ಮಷೀನ್")
 })
 
 it("alertMessage missing name falls back to generic sound", () => {

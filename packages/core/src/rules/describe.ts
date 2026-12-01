@@ -2,8 +2,21 @@ import type { Rule, Alert } from "./schema"
 
 export type Lang = "en" | "hi" | "kn"
 
-const SOUND_FALLBACK: Record<Lang, string> = { en: "sound", hi: "ध्वनि", kn: "ಧ್ವನಿ" }
-const MACHINE_FALLBACK: Record<Lang, string> = { en: "machine", hi: "मशीन", kn: "ಯಂತ್ರ" }
+// Fallbacks only show if a name is missing. Hindi uses "किसी चीज़" so that
+// "{name} की आवाज़" still reads naturally ("किसी चीज़ की आवाज़").
+const SOUND_FALLBACK: Record<Lang, string> = { en: "sound", hi: "किसी चीज़", kn: "ಶಬ್ದ" }
+const MACHINE_FALLBACK: Record<Lang, string> = { en: "machine", hi: "मशीन", kn: "ಮಷೀನ್" }
+
+// Hindi templates avoid gendered verbs (रुका/रुकी, चल रहा/रही) because the
+// name's gender is unknown (मशीन and सीटी are feminine, पंप is masculine).
+
+// Sound names that mean a pressure cooker, in any of the three languages.
+const COOKER_RE = /cooker|whistle|कुकर|सीटी|ಕುಕ್ಕರ್|ಸೀಟಿ/i
+const STOVE_TIP: Record<Lang, string> = {
+  en: " Turn off the stove.",
+  hi: " गैस बंद करो।",
+  kn: " ಗ್ಯಾಸ್ ಆಫ್ ಮಾಡಿ.",
+}
 
 function fill(template: string, vars: Record<string, string | number>): string {
   return Object.entries(vars).reduce(
@@ -35,7 +48,7 @@ export function describeRule(rule: Rule, names: Record<string, string>, lang: La
       const name = soundName(rule.soundId, names, lang)
       const templates: Record<Lang, string> = {
         en: "Alert me when {name} is heard",
-        hi: "{name} सुनाई देने पर बताओ",
+        hi: "{name} की आवाज़ आने पर बताओ",
         kn: "{name} ಕೇಳಿದಾಗ ಹೇಳು",
       }
       return fill(templates[lang], { name })
@@ -44,8 +57,8 @@ export function describeRule(rule: Rule, names: Record<string, string>, lang: La
       const name = soundName(rule.soundId, names, lang)
       const templates: Record<Lang, string> = {
         en: "Alert me after {n} {name} sounds",
-        hi: "{n} बार {name} होने पर बताओ",
-        kn: "{n} ಸಲ {name} ಆದ ಮೇಲೆ ಹೇಳು",
+        hi: "{name} की आवाज़ {n} बार आने पर बताओ",
+        kn: "{name} {n} ಸಲ ಕೇಳಿದ ಮೇಲೆ ಹೇಳು",
       }
       return fill(templates[lang], { name, n: rule.count })
     }
@@ -53,8 +66,8 @@ export function describeRule(rule: Rule, names: Record<string, string>, lang: La
       const name = machineName(rule.machineId, names, lang)
       const templates: Record<Lang, string> = {
         en: "Warn me if {name} runs more than {min} minutes",
-        hi: "{name} {min} मिनट से ज़्यादा चले तो बताओ",
-        kn: "{name} {min} ನಿಮಿಷಕ್ಕಿಂತ ಹೆಚ್ಚು ಓಡಿದರೆ ಹೇಳು",
+        hi: "{name} {min} मिनट से ज़्यादा चालू रहे तो बताओ",
+        kn: "{name} {min} ನಿಮಿಷಕ್ಕಿಂತ ಹೆಚ್ಚು ನಡೆದರೆ ಹೇಳು",
       }
       return fill(templates[lang], { name, min: rule.maxMinutes })
     }
@@ -62,8 +75,8 @@ export function describeRule(rule: Rule, names: Record<string, string>, lang: La
       const name = machineName(rule.machineId, names, lang)
       const templates: Record<Lang, string> = {
         en: "Warn me if {name} stops before {min} minutes",
-        hi: "{name} {min} मिनट से पहले रुके तो बताओ",
-        kn: "{name} {min} ನಿಮಿಷಕ್ಕಿಂತ ಮೊದಲು ನಿಂತರೆ ಹೇಳು",
+        hi: "{name} {min} मिनट से पहले बंद हो जाए तो बताओ",
+        kn: "{name} {min} ನಿಮಿಷಕ್ಕಿಂತ ಮೊದಲೇ ನಿಂತರೆ ಹೇಳು",
       }
       return fill(templates[lang], { name, min: rule.expectedMinutes })
     }
@@ -71,7 +84,7 @@ export function describeRule(rule: Rule, names: Record<string, string>, lang: La
       const name = machineName(rule.machineId, names, lang)
       const templates: Record<Lang, string> = {
         en: "Tell me when {name} finishes",
-        hi: "{name} खत्म होने पर बताओ",
+        hi: "{name} का काम पूरा होने पर बताओ",
         kn: "{name} ಮುಗಿದಾಗ ಹೇಳು",
       }
       return fill(templates[lang], { name })
@@ -91,7 +104,7 @@ export function alertMessage(
       const name = soundName(rule.soundId, names, lang)
       const templates: Record<Lang, string> = {
         en: "{name} was heard.",
-        hi: "{name} सुनाई दिया।",
+        hi: "{name} की आवाज़ आई।",
         kn: "{name} ಕೇಳಿಸಿತು.",
       }
       return fill(templates[lang], { name })
@@ -100,16 +113,13 @@ export function alertMessage(
       if (rule.kind !== "sound_count") break
       const name = soundName(rule.soundId, names, lang)
       const n = numFromData(alert.data, "count", rule.count)
-      const isCooker = /cooker|whistle/i.test(name)
-      if (isCooker && lang === "en") {
-        return fill("{name}: {n} times. Turn off the stove.", { name, n })
-      }
       const templates: Record<Lang, string> = {
         en: "{name} heard {n} times.",
-        hi: "{name} {n} बार हो गया।",
-        kn: "{name} {n} ಸಲ ಆಯಿತು.",
+        hi: "{name} की आवाज़ {n} बार आई।",
+        kn: "{name} {n} ಸಲ ಕೇಳಿಸಿತು.",
       }
-      return fill(templates[lang], { name, n })
+      const tip = COOKER_RE.test(name) ? STOVE_TIP[lang] : ""
+      return fill(templates[lang], { name, n }) + tip
     }
     case "running_too_long": {
       if (rule.kind !== "running_too_long") break
@@ -117,8 +127,8 @@ export function alertMessage(
       const dur = numFromData(alert.data, "durationMinutes", 0)
       const templates: Record<Lang, string> = {
         en: "{name} has been running for {dur} minutes.",
-        hi: "{name} {dur} मिनट से चल रहा है।",
-        kn: "{name} {dur} ನಿಮಿಷಗಳಿಂದ ಓಡುತ್ತಿದೆ.",
+        hi: "{name} {dur} मिनट से चालू है।",
+        kn: "{name} {dur} ನಿಮಿಷದಿಂದ ನಡೆಯುತ್ತಿದೆ.",
       }
       return fill(templates[lang], { name, dur })
     }
@@ -129,8 +139,8 @@ export function alertMessage(
       const min = numFromData(alert.data, "expectedMinutes", rule.expectedMinutes)
       const templates: Record<Lang, string> = {
         en: "{name} stopped after {dur} minutes (expected {min}).",
-        hi: "{name} {min} मिनट से पहले {dur} मिनट में रुका।",
-        kn: "{name} {min} ನಿಮಿಷಕ್ಕೂ ಮುಂಚೆ {dur} ನಿಮಿಷದಲ್ಲಿ ನಿಂತಿತು.",
+        hi: "{name} जल्दी बंद: {dur} मिनट (आम तौर पर {min} मिनट)।",
+        kn: "{name} {dur} ನಿಮಿಷದಲ್ಲೇ ನಿಂತಿತು (ಸಾಮಾನ್ಯವಾಗಿ {min} ನಿಮಿಷ).",
       }
       return fill(templates[lang], { name, dur, min })
     }
@@ -140,8 +150,8 @@ export function alertMessage(
       const dur = numFromData(alert.data, "durationMinutes", 0)
       const templates: Record<Lang, string> = {
         en: "{name} finished after {dur} minutes.",
-        hi: "{name} {dur} मिनट में पूरा हुआ।",
-        kn: "{name} {dur} ನಿಮಿಷದಲ್ಲಿ ಮುಗಿದಿದೆ.",
+        hi: "{name} का काम पूरा: {dur} मिनट।",
+        kn: "{name} ಮುಗಿಯಿತು: {dur} ನಿಮಿಷ.",
       }
       return fill(templates[lang], { name, dur })
     }
