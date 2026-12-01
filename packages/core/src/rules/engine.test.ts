@@ -675,3 +675,37 @@ describe("Property test 7: inserting stale events anywhere never changes the ale
     )
   })
 })
+
+// ── Regression E6: once-per-run flag must not go stale across runs ───────────
+describe("running_too_long: fired flag is tied to the run (E6)", () => {
+  const M = 60_000
+  const on = RuleSchema.parse({ id: "t", name: "Pump", enabled: true, severity: "warning", kind: "running_too_long", machineId: "m1", maxMinutes: 15 })
+  const off = { ...on, enabled: false } as Rule
+
+  it("fires again in a second run", () => {
+    const { allAlerts } = runAll(
+      [runningEvent("m1", 1000), tickEvent(1000 + 16 * M), idleEvent("m1", 1000 + 20 * M), runningEvent("m1", 1000 + 30 * M), tickEvent(1000 + 46 * M)],
+      [on],
+    )
+    expect(allAlerts.filter((a) => a.ruleId === "t")).toHaveLength(2)
+  })
+
+  it("rule disabled when the next run starts, re-enabled mid-run, still fires once", () => {
+    let state = initialEngineState()
+    let count = 0
+    const steps: [DetectorEvent, Rule[]][] = [
+      [runningEvent("m1", 1000), [on]],
+      [tickEvent(1000 + 16 * M), [on]],
+      [idleEvent("m1", 1000 + 20 * M), [on]],
+      [runningEvent("m1", 1000 + 30 * M), [off]],
+      [tickEvent(1000 + 46 * M), [on]],
+      [tickEvent(1000 + 50 * M), [on]],
+    ]
+    for (const [ev, rules] of steps) {
+      const r = step(state, ev, rules)
+      state = r.state
+      count += r.alerts.length
+    }
+    expect(count).toBe(2)
+  })
+})

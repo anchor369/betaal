@@ -1,6 +1,6 @@
 # Property-Based Test Findings
 
-Bugs surfaced by fast-check property tests during development. These feed the Kiroween write-up.
+Bugs found during development: by fast-check property tests, or by reviewing code against the spec with counterexample tests. Each entry says how it was found and which test now guards it. These feed the Kiroween write-up.
 
 ---
 
@@ -30,47 +30,28 @@ Fast-check shrank to the minimal two-frame sequence; both frames are below thres
 
 ---
 
-## 2026-12-01 — engine: running_too_long once-per-run tracked per machine (should be per rule)
+## 2026-12-01 — rule engine (spec 02 group 2): five spec violations
 
-**Bug:** E1  
-**Property:** Property 4 (once per run) — extended to two rules on same machine  
-**Counterexample:** Two `running_too_long` rules (15 min, 30 min) on the same machine. After the 15-min rule fires and sets `alreadyFiredTooLong = true` on the machine, the 30-min rule never fires because it reads the same flag.  
-**Root cause:** `alreadyFiredTooLong` was stored on `MachineRunState` (keyed by machineId). The design requires `firedThisRun: Record<ruleId, boolean>` on `EngineState`.  
-**Fix:** Moved per-run firing flag to `EngineState.firedThisRun[ruleId]`. Removed `alreadyFiredTooLong` from `MachineRunState`. On RUNNING: clear `firedThisRun` for all `running_too_long` rules targeting that machine.  
-**Files changed:** `packages/core/src/rules/engine.ts`
+**How found:** review of Kiro's first engine against `requirements.md` / `design.md`, with five counterexample tests that all failed. The property tests in that first version passed because they didn't cover these cases (e.g. no test had two rules on one machine). Kiro then rewrote the property tests to match design.md and fixed the engine.
 
-## 2026-12-01 — engine: duplicate RUNNING resets run start time
+| # | Bug | Counterexample | Fix | Now guarded by |
+|---|---|---|---|---|
+| E1 | `running_too_long` once-per-run flag stored per machine, not per rule | Rules at 15 and 30 min on one washer: only the 15-min alert fires | Flag keyed by ruleId in `EngineState.firedThisRun` | Property 4 (two rules per machine) + unit test |
+| E2 | RUNNING while already running restarted the run | RUNNING t=0, RUNNING t=5, tick t=11, max 10 → no alert; `cycle_done` duration too short | Repeated RUNNING ignored; IDLE when not running ignored | Property 4 (extra RUNNINGs injected) + unit test |
+| E3 | Out-of-order guard used `ts <= lastTs`, dropping same-millisecond events | Doorbell and cooker at the same ts → second alert lost | Guard is strict `ts < lastTs` (only older inputs dropped) | Property 7 + unit test |
+| E4 | `durationMinutes` not rounded | 65 min 20 s → `65.333…` | Rounded to 1 decimal | Unit test |
+| E5 | `running_too_long` not checked on the IDLE event | RUNNING t=0, IDLE t=15, max 10, no ticks → no alert | Checked before the run is cleared | Unit test |
 
-**Bug:** E2  
-**Property:** Property 4 (once per run) — with extra RUNNING events injected  
-**Counterexample:** RUNNING at t=0, RUNNING again at t=5min, tick at t=11min with maxMinutes=10. Expected: fires (run started at 0, 11min elapsed). Actual: doesn't fire (run was reset to start at 5min, only 6min elapsed).  
-**Root cause:** The RUNNING branch unconditionally overwrote `machineRuns[machineId]`, resetting `runStartTs` even when the machine was already running.  
-**Fix:** Added `if (prevRun.isRunning) skip` guard in the RUNNING branch.  
-**Files changed:** `packages/core/src/rules/engine.ts`
+**Files changed:** `packages/core/src/rules/engine.ts`, `packages/core/src/rules/engine.test.ts`
 
-## 2026-12-01 — engine: out-of-order guard incorrectly loosened to strict `<`
+## 2026-12-01 — rule engine: once-per-run flag could go stale across runs (E6)
 
-**Bug:** E3 (regression)  
-**Property:** Property 7 (`step returns same state and empty alerts for ts <= lastTs`) + unit test `event with same ts as lastTs is ignored`  
-**Counterexample (shrunk by fast-check):** `[lastTs=1, event{kind:"tick",ts=2}, rules=[]]` — the state returned when `ts === lastTs` had an extra `firedThisRun: {}` field, proving a new state object was constructed instead of returning the original reference.  
-**Root cause:** The diff changed `if (input.ts <= state.lastTs)` to `if (input.ts < state.lastTs)`, allowing same-timestamp events through. Requirement 2.7 (and both tests) specify that `ts <= lastTs` must be rejected.  
-**Fix:** Reverted guard to `if (input.ts <= state.lastTs)`.  
-**Files changed:** `packages/core/src/rules/engine.ts`
+**How found:** review of the E1 fix. The flag was reset only for rules that were enabled when a run started.
 
-## 2026-12-01 — engine: durationMinutes not rounded in alert data
+**Counterexample:** Pump rule fires in run 1. The rule is disabled when run 2 starts and re-enabled during run 2 → it never fires in run 2, because the `true` from run 1 was never cleared.
 
-**Bug:** E4  
-**Property:** Unit test for durationMinutes rounding  
-**Counterexample:** Run of 65 min 20 sec (3920000 ms). `3920000 / 60000 = 65.33333...`. Alert data contains `65.33333...` instead of `65.3`.  
-**Root cause:** `durationMs / 60_000` used directly in alert data without rounding.  
-**Fix:** `Math.round(durationMs / 60_000 * 10) / 10` in all three places that emit `durationMinutes`.  
-**Files changed:** `packages/core/src/rules/engine.ts`
+**Fix:** `firedThisRun[ruleId]` now stores the `runStartTs` of the run in which it fired, and the check is `firedThisRun[id] !== run.runStartTs`. A flag can't carry into another run, and no reset step is needed.
 
-## 2026-12-01 — engine: running_too_long not checked on IDLE event
+**Now guarded by:** unit tests "fired flag is tied to the run (E6)".
 
-**Bug:** E5  
-**Property:** Unit test for running_too_long on IDLE  
-**Counterexample:** RUNNING at t=0, IDLE at t=15min with maxMinutes=10 and no intermediate ticks. Expected: fires. Actual: doesn't fire (the IDLE branch only checks stopped_early/cycle_done, not running_too_long).  
-**Root cause:** The design says "on every input (incl. tick): evaluate running_too_long for active runs." The IDLE branch did not include this check.  
-**Fix:** Added running_too_long check at the start of the IDLE branch (before stopped_early/cycle_done/clearing the run).  
-**Files changed:** `packages/core/src/rules/engine.ts`
+**Files changed:** `packages/core/src/rules/engine.ts`, `packages/core/src/rules/engine.test.ts`

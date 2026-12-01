@@ -26,7 +26,10 @@ export interface EngineState {
   lastTs: number
   soundCounts: Record<string, SoundCountState>  // keyed by ruleId
   machineRuns: Record<string, MachineRunState>  // keyed by machineId
-  firedThisRun: Record<string, boolean>         // keyed by ruleId — running_too_long once-per-run
+  // keyed by ruleId → runStartTs of the run in which running_too_long fired.
+  // Storing the run (not a boolean) means a flag can never go stale across runs,
+  // even if the rule was disabled or absent when the next run started.
+  firedThisRun: Record<string, number>
 }
 
 // ── Initial state ─────────────────────────────────────────────────────────────
@@ -77,19 +80,8 @@ export function step(
 
     if (input.state === "RUNNING") {
       // E2 fix: ignore duplicate RUNNING (keep original start)
-      if (prevRun.isRunning) {
-        // Already running — skip
-      } else {
+      if (!prevRun.isRunning) {
         machineRuns = { ...machineRuns, [machineId]: { isRunning: true, runStartTs: input.ts } }
-
-        // E1 fix: clear firedThisRun for all running_too_long rules on this machine
-        const updatedFired = { ...firedThisRun }
-        for (const rule of enabledRules) {
-          if (rule.kind === "running_too_long" && rule.machineId === machineId) {
-            updatedFired[rule.id] = false
-          }
-        }
-        firedThisRun = updatedFired
       }
     } else {
       // IDLE
@@ -102,7 +94,7 @@ export function step(
         // E5 fix: check running_too_long BEFORE clearing the run
         for (const rule of enabledRules) {
           if (rule.kind !== "running_too_long" || rule.machineId !== machineId) continue
-          if (durationMs > rule.maxMinutes * 60_000 && !firedThisRun[rule.id]) {
+          if (durationMs > rule.maxMinutes * 60_000 && firedThisRun[rule.id] !== prevRun.runStartTs) {
             alerts.push({
               ruleId: rule.id,
               kind: "running_too_long",
@@ -113,7 +105,7 @@ export function step(
                 maxMinutes: rule.maxMinutes,
               },
             })
-            firedThisRun = { ...firedThisRun, [rule.id]: true }
+            firedThisRun = { ...firedThisRun, [rule.id]: prevRun.runStartTs }
           }
         }
 
@@ -227,8 +219,8 @@ export function step(
       if (!run.isRunning || run.runStartTs === null) continue
 
       const durationMs = input.ts - run.runStartTs
-      // E1 fix: check firedThisRun[rule.id] (not per-machine flag)
-      if (durationMs > rule.maxMinutes * 60_000 && !firedThisRun[rule.id]) {
+      // once per run per rule (E1, E6)
+      if (durationMs > rule.maxMinutes * 60_000 && firedThisRun[rule.id] !== run.runStartTs) {
         alerts.push({
           ruleId: rule.id,
           kind: "running_too_long",
@@ -240,7 +232,7 @@ export function step(
             maxMinutes: rule.maxMinutes,
           },
         })
-        firedThisRun = { ...firedThisRun, [rule.id]: true }
+        firedThisRun = { ...firedThisRun, [rule.id]: run.runStartTs }
       }
     }
   }
