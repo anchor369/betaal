@@ -32,3 +32,9 @@ inclusion: always
 - Strict TypeScript, no `any`. Named exports. Small pure modules in `packages/core`.
 - Every core module has unit tests AND at least one property test.
 - Commit messages: `feat|fix|test|docs|chore(scope): message`.
+
+## Dev environment (Windows)
+- OS: Windows 11. Default shell: Windows PowerShell 5.1.
+- NEVER use `&&` to chain commands. Use `;` or run commands one per step.
+- Project root is `D:\betaal`. Use `--workspace` flags instead of `cd` chains.
+- Scaffolding tools (create-vite etc.) are interactive: pass non-interactive flags where they exist, and otherwise stop and tell me which prompt to answer.

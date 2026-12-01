@@ -1,0 +1,148 @@
+import { supabase } from './supabase';
+
+const HOME_KEY = 'betaal.homeId.v1';
+const DEVICE_KEY = 'betaal.device.v1';
+
+export interface SensorIdentity {
+  homeId: string;
+  deviceId: string;
+  name: string;
+}
+
+export interface DeviceRow {
+  id: string;
+  name: string;
+  kind: 'sensor' | 'dashboard';
+  last_seen: string;
+}
+
+/** A device counts as online if it sent a heartbeat in the last 90 s. */
+export const ONLINE_WINDOW_MS = 90_000;
+
+export function isOnline(lastSeen: string, now = Date.now()): boolean {
+  return now - Date.parse(lastSeen) < ONLINE_WINDOW_MS;
+}
+
+/** Sign in anonymously once per browser; the session is kept in localStorage. */
+export async function ensureAnonSession(): Promise<string> {
+  const sb = supabase();
+  const { data } = await sb.auth.getSession();
+  if (data.session) return data.session.user.id;
+  const { data: signed, error } = await sb.auth.signInAnonymously();
+  if (error || !signed.user) throw new Error(error?.message ?? 'Anonymous sign-in failed. Is it enabled in Supabase Auth settings?');
+  return signed.user.id;
+}
+
+/** The owner's home: reuse the saved one, else one we own, else create "My home". */
+export async function getOrCreateHome(): Promise<string> {
+  const sb = supabase();
+  const userId = await ensureAnonSession();
+
+  const saved = localStorage.getItem(HOME_KEY);
+  if (saved) {
+    const { data } = await sb.from('homes').select('id').eq('id', saved).maybeSingle();
+    if (data) return saved;
+  }
+
+  const { data: owned } = await sb
+    .from('home_members')
+    .select('home_id')
+    .eq('user_id', userId)
+    .eq('role', 'owner')
+    .limit(1)
+    .maybeSingle();
+  if (owned?.home_id) {
+    localStorage.setItem(HOME_KEY, owned.home_id as string);
+    return owned.home_id as string;
+  }
+
+  const { data: created, error } = await sb.rpc('create_home', { home_name: 'My home' });
+  if (error || !created) throw new Error(error?.message ?? 'Could not create a home');
+  localStorage.setItem(HOME_KEY, created as string);
+  return created as string;
+}
+
+/** 6-character code, valid 10 minutes, single use. Owner only. */
+export async function createPairCode(homeId: string): Promise<{ code: string; expiresAt: number }> {
+  const { data, error } = await supabase().rpc('create_pair_code', { target_home: homeId });
+  if (error || !data) throw new Error(error?.message ?? 'Could not create a pairing code');
+  return { code: data as string, expiresAt: Date.now() + 10 * 60_000 };
+}
+
+export function pairUrl(code: string): string {
+  return `${window.location.origin}/s?pair=${encodeURIComponent(code)}`;
+}
+
+export type JoinError = 'invalid' | 'used' | 'expired' | 'auth' | 'unknown';
+
+/** Join a home from a pairing code and register this phone as a sensor. */
+export async function joinHome(code: string, deviceName: string): Promise<SensorIdentity | { error: JoinError; message: string }> {
+  try {
+    await ensureAnonSession();
+  } catch (e) {
+    return { error: 'auth', message: (e as Error).message };
+  }
+  const { data, error } = await supabase().rpc('join_home', { pair_code: code, device_name: deviceName });
+  if (error) {
+    const m = error.message;
+    const kind: JoinError = m.includes('expired') ? 'expired' : m.includes('used') ? 'used' : m.includes('invalid') ? 'invalid' : 'unknown';
+    return { error: kind, message: m };
+  }
+  const row = (Array.isArray(data) ? data[0] : data) as { joined_home_id: string; joined_device_id: string } | undefined;
+  if (!row) return { error: 'unknown', message: 'No device returned' };
+  const identity: SensorIdentity = { homeId: row.joined_home_id, deviceId: row.joined_device_id, name: deviceName };
+  localStorage.setItem(DEVICE_KEY, JSON.stringify(identity));
+  return identity;
+}
+
+/** This phone's sensor identity, if it has been paired. */
+export function savedSensor(): SensorIdentity | null {
+  try {
+    const raw = localStorage.getItem(DEVICE_KEY);
+    return raw ? (JSON.parse(raw) as SensorIdentity) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function forgetSensor(): void {
+  localStorage.removeItem(DEVICE_KEY);
+}
+
+/** Update `last_seen` now and every 30 s. Returns a stop function. */
+export function startHeartbeat(deviceId: string, everyMs = 30_000): () => void {
+  const beat = () => {
+    void supabase().from('devices').update({ last_seen: new Date().toISOString() }).eq('id', deviceId);
+  };
+  beat();
+  const id = window.setInterval(beat, everyMs);
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') beat();
+  };
+  document.addEventListener('visibilitychange', onVisible);
+  return () => {
+    window.clearInterval(id);
+    document.removeEventListener('visibilitychange', onVisible);
+  };
+}
+
+export async function listDevices(homeId: string): Promise<DeviceRow[]> {
+  const { data, error } = await supabase()
+    .from('devices')
+    .select('id, name, kind, last_seen')
+    .eq('home_id', homeId)
+    .order('last_seen', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as DeviceRow[];
+}
+
+/** Live device changes (heartbeats, new pairings). Returns an unsubscribe function. */
+export function watchDevices(homeId: string, onChange: () => void): () => void {
+  const channel = supabase()
+    .channel(`devices:${homeId}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'devices', filter: `home_id=eq.${homeId}` }, onChange)
+    .subscribe();
+  return () => {
+    void supabase().removeChannel(channel);
+  };
+}

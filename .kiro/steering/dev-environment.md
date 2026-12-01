@@ -19,7 +19,7 @@ inclusion: always
 
 ## Credit-saving workflow
 - Execute ONE task at a time from a spec's tasks.md; do not run "all tasks".
-- Before marking a task done: run `npm test --workspace packages/core` (if core changed) and `npm run build --workspace=apps/web` (if web changed).
+- Before marking a task done: run `npm test --workspace packages/core` and `npx tsc --noEmit -p packages/core` (if core changed) and `npm run build --workspace=apps/web` (if web changed).
 - Prefer small, focused edits over regenerating whole files.
 - Do not refactor code outside the current task.
 
