@@ -121,6 +121,25 @@
         "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
         "timestamp": 1796139569737
       }
+    ],
+    "5.1 Export everything from `packages/core/src/index.ts`; all tests pass; append any PBT-found bugs to `docs/bugs-found.md`": [
+      {
+        "executionId": "083c4e32-286a-44d5-8dc9-b8e1e8bf9382",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796141352773
+      },
+      {
+        "executionId": "083c4e32-286a-44d5-8dc9-b8e1e8bf9382",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796146052142
+      }
+    ],
+    "5. Export & verify": [
+      {
+        "executionId": "083c4e32-286a-44d5-8dc9-b8e1e8bf9382",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796146052360
+      }
     ]
   }
 }

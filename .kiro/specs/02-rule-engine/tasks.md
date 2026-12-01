@@ -21,5 +21,5 @@
   - [x] 4.1 `dailyCounts`, `runsFromEvents`, `runtimePerDay`, `estimateCost` + tests (cost ≥ 0, linear in minutes)
   - _Requirements: 5_
 
-- [ ] 5. Export & verify
-  - [ ] 5.1 Export everything from `packages/core/src/index.ts`; all tests pass; append any PBT-found bugs to `docs/bugs-found.md`
+- [x] 5. Export & verify
+  - [x] 5.1 Export everything from `packages/core/src/index.ts`; all tests pass; append any PBT-found bugs to `docs/bugs-found.md`

@@ -65,3 +65,23 @@ Fast-check shrank to the minimal two-frame sequence; both frames are below thres
 **Fix:** the test ends the run exactly at `start + duration`. No engine change.
 
 **Files changed:** `packages/core/src/rules/engine.test.ts`
+
+## 2026-12-01 — describe.ts: soundId "constructor" leaked Object.prototype.constructor into alert text
+
+**How found:** fast-check property test (`alertMessage: no placeholders, non-empty, for all kinds and languages`). The generator `fc.string({ minLength: 1, maxLength: 20 })` produced `"constructor"` as a soundId.
+
+**Counterexample (shrunk):**
+```
+soundId = "constructor", names = {}, lang = "en"
+// names["constructor"] returns the native Function object (Object.prototype.constructor)
+// String(Function) = "function Object() { [native code] }"
+// The alert text contained function source, not "sound"
+```
+
+**Root cause:** `names[key]` on a plain-object `Record<string, string>` does not guard against inherited properties. `names["constructor"]` resolves to `Object.prototype.constructor` (the `Object` constructor function), which is truthy, so the fallback `"sound"` was never used. `String(Function)` becomes the function's source text.
+
+**Fix (`packages/core/src/rules/describe.ts`):** Replaced all direct `names[key]` lookups with `ownGet(key, names)` using `Object.prototype.hasOwnProperty.call(names, key)`. This was already implemented correctly in the final version of `describe.ts`.
+
+**Now guarded by:** `describe.test.ts` property test — `alertMessage: no placeholders, non-empty, for all kinds and languages` (500 runs).
+
+**Files changed:** `packages/core/src/rules/describe.ts`
