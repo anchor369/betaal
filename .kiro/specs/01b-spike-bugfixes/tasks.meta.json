@@ -33,6 +33,37 @@
         "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
         "timestamp": 1796108500262
       }
+    ],
+    "2.1 In `SpikePage.tsx` define `TaughtSound` interface `{ id: string; name: string; samples: number[][]; mean: number[]; threshold: number; cooldownMs: number; createdAt: number }` and replace `StoredPrototype`; add `V2_STORAGE_KEY = \"betaal.sounds.v2\"` constant; write `loadSounds(): TaughtSound[]` that reads v2, then falls back to reading `\"betaal_prototypes\"`, groups entries by label, assigns `crypto.randomUUID()` ids, sets `samples = [mean]`, `cooldownMs = 3000`, `createdAt = Date.now()`, writes v2, and returns the migrated list": [
+      {
+        "executionId": "b8da9566-c2d3-4cf0-b5ee-7ecc451d62ff",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796108814122
+      },
+      {
+        "executionId": "b8da9566-c2d3-4cf0-b5ee-7ecc451d62ff",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796109173527
+      }
+    ],
+    "2.2 In `SpikePage.tsx` rekey `debounceStatesRef` (map), `detectionCounts`, `metrics`, and `liveSims` from `proto.label` to `proto.id` throughout `handleFrame` and all setters; update `recomputeMetrics` and `iHeardIt` accordingly": [
+      {
+        "executionId": "b8da9566-c2d3-4cf0-b5ee-7ecc451d62ff",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796109177412
+      }
+    ],
+    "6.1 Edit `apps/web/src/hooks/useAudioFramer.ts` — delete the inline `resampleLinear` `useCallback` closure; import `resampleLinear` from `@betaal/core`; pass `nativeSRRef.current / TARGET_SR` as `ratio` and `fracOffsetRef.current` as `frac`; set `fracOffsetRef.current = result.frac` after each call": [
+      {
+        "executionId": "b8da9566-c2d3-4cf0-b5ee-7ecc451d62ff",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796109181080
+      },
+      {
+        "executionId": "b8da9566-c2d3-4cf0-b5ee-7ecc451d62ff",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796109184569
+      }
     ]
   }
 }

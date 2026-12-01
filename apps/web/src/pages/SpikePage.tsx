@@ -14,7 +14,15 @@ type ListeningState = "idle" | "listening" | "error"
 interface TopClass { label: string; score: number }
 interface InferenceDisplay { topClasses: TopClass[]; inferenceMs: number }
 
-interface StoredPrototype { label: string; mean: number[]; threshold: number }
+interface TaughtSound {
+  id: string
+  name: string
+  samples: number[][]      // up to 10 raw embeddings, newest-first
+  mean: number[]
+  threshold: number
+  cooldownMs: number
+  createdAt: number
+}
 
 type TeachStep =
   | { kind: "idle" }
@@ -24,6 +32,7 @@ type TeachStep =
   | { kind: "done" }
 
 const STORAGE_KEY  = "betaal_prototypes"
+const V2_STORAGE_KEY = "betaal.sounds.v2"
 const MAX_SOUNDS   = 5
 const BG_COLLECT_MS = 5_000  // auto-collect background for 5 s after listen start
 const COUNTDOWN_MS  = 3_000  // 3-second recording window per sample
@@ -48,18 +57,38 @@ interface CalibrationState {
   onThreshold: number | null; offThreshold: number | null
 }
 
-function loadPrototypes(): StoredPrototype[] {
+function loadSounds(): TaughtSound[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as unknown
+    const v2raw = localStorage.getItem(V2_STORAGE_KEY)
+    if (v2raw) {
+      const parsed = JSON.parse(v2raw) as unknown
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed as TaughtSound[]
+    }
+  } catch { /* fall through to migration */ }
+
+  // Migration from v1 "betaal_prototypes"
+  try {
+    const v1raw = localStorage.getItem(STORAGE_KEY)
+    if (!v1raw) return []
+    const parsed = JSON.parse(v1raw) as unknown
     if (!Array.isArray(parsed)) return []
-    return parsed as StoredPrototype[]
+    const v1 = parsed as Array<{ label: string; mean: number[]; threshold: number }>
+    const migrated: TaughtSound[] = v1.map((entry) => ({
+      id: crypto.randomUUID(),
+      name: entry.label,
+      samples: [entry.mean],   // only the stored mean is available
+      mean: entry.mean,
+      threshold: entry.threshold,
+      cooldownMs: 3000,
+      createdAt: Date.now(),
+    }))
+    localStorage.setItem(V2_STORAGE_KEY, JSON.stringify(migrated))
+    return migrated
   } catch { return [] }
 }
 
-function savePrototypes(list: StoredPrototype[]): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
+function saveSounds(list: TaughtSound[]): void {
+  localStorage.setItem(V2_STORAGE_KEY, JSON.stringify(list))
 }
 
 function TimeInState({ motionState, transitionAt }: { motionState: HysteresisMotionState; transitionAt: number }) {
@@ -82,7 +111,7 @@ export default function SpikePage() {
   // Teach flow
   const [teachStep,    setTeachStep]    = useState<TeachStep>({ kind: "idle" })
   const [soundName,    setSoundName]    = useState("")
-  const [taughtSounds, setTaughtSounds] = useState<StoredPrototype[]>(() => loadPrototypes())
+  const [taughtSounds, setTaughtSounds] = useState<TaughtSound[]>(() => loadSounds())
 
   // Per-label live similarity (for similarity bars)
   const [liveSims, setLiveSims] = useState<Record<string, number>>({})
@@ -132,7 +161,7 @@ export default function SpikePage() {
   useEffect(() => { calibrationRef.current = calibration }, [calibration])
   const rmsIntervalRef     = useRef<ReturnType<typeof setInterval> | null>(null)
 
-  const taughtSoundsRef = useRef<StoredPrototype[]>(taughtSounds)
+  const taughtSoundsRef = useRef<TaughtSound[]>(taughtSounds)
   useEffect(() => { taughtSoundsRef.current = taughtSounds }, [taughtSounds])
 
   const metricsRef = useRef<Record<string, LabelMetrics>>({})
@@ -201,8 +230,8 @@ export default function SpikePage() {
     setMetrics(next)
   }, [TP_FP_FN_WINDOW_MS])
 
-  const iHeardIt = useCallback((label: string) => {
-    groundTruthEventsRef.current = [...groundTruthEventsRef.current, { label, t: Date.now() }]
+  const iHeardIt = useCallback((id: string) => {
+    groundTruthEventsRef.current = [...groundTruthEventsRef.current, { label: id, t: Date.now() }]
     recomputeMetrics()
   }, [recomputeMetrics])
 
@@ -267,7 +296,7 @@ export default function SpikePage() {
     const step = teachStepRef.current
     if (step.kind === "countdown") {
       if (now < step.endMs) {
-        // Still within window — accumulate candidate embeddings
+        // Still within window ï¿½ accumulate candidate embeddings
         const updated: TeachStep = {
           ...step,
           candidates: [...step.candidates, new Float32Array(embedding)],
@@ -292,10 +321,18 @@ export default function SpikePage() {
           teachStepRef.current = next; setTeachStep(next)
         } else {
           const prototype = makePrototype(pendingSamplesRef.current)
-          const stored: StoredPrototype = { label: step.name, mean: Array.from(prototype.mean), threshold: prototype.threshold }
+          const stored: TaughtSound = {
+            id: crypto.randomUUID(),
+            name: step.name,
+          samples: pendingSamplesRef.current.map((s) => Array.from(s)),
+            mean: Array.from(prototype.mean),
+            threshold: prototype.threshold,
+            cooldownMs: 3000,
+            createdAt: Date.now(),
+          }
           setTaughtSounds((prev) => {
             const updated = [...prev.slice(-(MAX_SOUNDS - 1)), stored]
-            savePrototypes(updated); return updated
+            saveSounds(updated); return updated
           })
           pendingSamplesRef.current = []
           const next: TeachStep = { kind: "done" }
@@ -315,20 +352,20 @@ export default function SpikePage() {
       for (const proto of prototypes) {
         const mean = new Float32Array(proto.mean)
         const sim  = cosine(embeddingF32, mean)
-        newSims[proto.label] = sim
+        newSims[proto.id] = sim
 
         const fires = bgMean !== null
           ? shouldFire(embeddingF32, mean, proto.threshold, bgMean)
           : sim >= proto.threshold  // fallback: bg not yet collected
 
-        let dbState = debounceStatesRef.current.get(proto.label) ?? initialDebounceState()
-        const { state: nextState, fired } = debounceStep(dbState, fires ? 1.0 : 0.0, 0.5, now)
-        debounceStatesRef.current.set(proto.label, nextState)
+        let dbState = debounceStatesRef.current.get(proto.id) ?? initialDebounceState()
+        const { state: nextState, fired } = debounceStep(dbState, fires ? 1.0 : 0.0, 0.5, now, proto.cooldownMs)
+        debounceStatesRef.current.set(proto.id, nextState)
 
         if (fired) {
-          detectorEventsRef.current = [...detectorEventsRef.current, { label: proto.label, t: now }]
+          detectorEventsRef.current = [...detectorEventsRef.current, { label: proto.id, t: now }]
           recomputeMetrics()
-          setDetectionCounts((prev) => ({ ...prev, [proto.label]: (prev[proto.label] ?? 0) + 1 }))
+          setDetectionCounts((prev) => ({ ...prev, [proto.id]: (prev[proto.id] ?? 0) + 1 }))
         }
       }
 
@@ -441,7 +478,7 @@ export default function SpikePage() {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       })
-      // Request 16 kHz directly — browser may honour this or not
+      // Request 16 kHz directly ï¿½ browser may honour this or not
       const ctx     = new AudioContext({ sampleRate: 16000 })
       const source  = ctx.createMediaStreamSource(stream)
       const analyser = ctx.createAnalyser(); analyser.fftSize = 2048
@@ -501,12 +538,17 @@ export default function SpikePage() {
   }, [soundName])
 
   const resetTeach = useCallback(() => { pendingSamplesRef.current = []; const next: TeachStep = { kind: "idle" }; teachStepRef.current = next; setTeachStep(next); setSoundName("") }, [])
-  const deleteSound = useCallback((label: string) => { setTaughtSounds((prev) => { const updated = prev.filter((s) => s.label !== label); savePrototypes(updated); return updated }) }, [])
-
-  const updateThreshold = useCallback((label: string, threshold: number) => {
+  const deleteSound = useCallback((id: string) => {
     setTaughtSounds((prev) => {
-      const updated = prev.map((s) => s.label === label ? { ...s, threshold } : s)
-      savePrototypes(updated); return updated
+      const updated = prev.filter((s) => s.id !== id)
+      saveSounds(updated); return updated
+    })
+  }, [])
+
+  const updateThreshold = useCallback((id: string, threshold: number) => {
+    setTaughtSounds((prev) => {
+      const updated = prev.map((s) => s.id === id ? { ...s, threshold } : s)
+      saveSounds(updated); return updated
     })
   }, [])
 
@@ -526,7 +568,7 @@ export default function SpikePage() {
       {/* YAMNet load progress */}
       {loadState === "loading" && (
         <div className="mb-6 max-w-sm">
-          <p className="text-sm text-gray-400 mb-1">Loading YAMNet… {loadProgress !== null ? `${loadProgress}%` : ""}</p>
+          <p className="text-sm text-gray-400 mb-1">Loading YAMNetï¿½ {loadProgress !== null ? `${loadProgress}%` : ""}</p>
           <div className="w-full h-2 bg-gray-800 rounded overflow-hidden">
             {loadProgress !== null
               ? <div className="h-full bg-indigo-500 transition-all duration-200" style={{ width: `${loadProgress}%` }} />
@@ -543,7 +585,7 @@ export default function SpikePage() {
 
       {loadState === "ready" && (
         <p className="mb-6 text-sm text-green-400">
-          ? YAMNet ready{activeBackend ? <span className="ml-2 text-xs text-gray-400 font-mono">· {activeBackend}</span> : null}
+          ? YAMNet ready{activeBackend ? <span className="ml-2 text-xs text-gray-400 font-mono">ï¿½ {activeBackend}</span> : null}
         </p>
       )}
 
@@ -552,7 +594,7 @@ export default function SpikePage() {
         {listenState !== "listening" ? (
           <button onClick={startListening} disabled={loadState !== "ready"}
             className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed rounded font-medium transition-colors">
-            {loadState === "loading" ? "Loading model…" : "Start listening"}
+            {loadState === "loading" ? "Loading modelï¿½" : "Start listening"}
           </button>
         ) : (
           <button onClick={stopListening} className="px-4 py-2 bg-red-600 hover:bg-red-500 rounded font-medium transition-colors">
@@ -577,7 +619,7 @@ export default function SpikePage() {
 
       {/* Background collection status */}
       {isListening && !bgCollected && (
-        <p className="mb-4 text-xs text-gray-400 animate-pulse">? Learning background… ({BG_COLLECT_MS / 1000} s)</p>
+        <p className="mb-4 text-xs text-gray-400 animate-pulse">? Learning backgroundï¿½ ({BG_COLLECT_MS / 1000} s)</p>
       )}
       {isListening && bgCollected && (
         <p className="mb-4 text-xs text-green-500">? Background learned</p>
@@ -602,7 +644,7 @@ export default function SpikePage() {
         <button onClick={acquireWakeLock}
           className="mb-6 w-full max-w-sm flex items-center gap-2 px-4 py-3 bg-yellow-600/80 hover:bg-yellow-500/80 border border-yellow-400 rounded text-sm font-medium text-yellow-100 transition-colors"
           aria-live="assertive">
-          ?? Screen lock released — the screen may turn off. Tap to re-acquire.
+          ?? Screen lock released ï¿½ the screen may turn off. Tap to re-acquire.
         </button>
       )}
 
@@ -618,22 +660,22 @@ export default function SpikePage() {
         {motionState === "denied"      && <p className="text-sm text-red-400">? Motion permission denied. Grant permission in iOS Settings and reload.</p>}
         {motionState === "active" && (
           <div className="space-y-4 max-w-sm">
-            <p className="text-sm font-mono text-violet-300">Motion: {motionHz !== null ? <span className="font-semibold">{motionHz.toFixed(1)} Hz</span> : <span className="text-gray-500">measuring…</span>}</p>
-            <p className="text-sm font-mono text-violet-300">RMS: {liveRms !== null ? <span className="font-semibold">{liveRms.toFixed(4)}</span> : <span className="text-gray-500">waiting…</span>}</p>
+            <p className="text-sm font-mono text-violet-300">Motion: {motionHz !== null ? <span className="font-semibold">{motionHz.toFixed(1)} Hz</span> : <span className="text-gray-500">measuringï¿½</span>}</p>
+            <p className="text-sm font-mono text-violet-300">RMS: {liveRms !== null ? <span className="font-semibold">{liveRms.toFixed(4)}</span> : <span className="text-gray-500">waitingï¿½</span>}</p>
             <div className="p-3 bg-gray-800 rounded border border-violet-800">
               <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Calibration</p>
               {calibration.onThreshold !== null && calibration.offThreshold !== null
-                ? <p className="text-xs font-mono text-green-400 mb-2">? Calibrated — idle: {calibration.idle.meanRms?.toFixed(4)} · running: {calibration.running.meanRms?.toFixed(4)} · on={calibration.onThreshold.toFixed(4)} · off&lt;{calibration.offThreshold.toFixed(4)}</p>
+                ? <p className="text-xs font-mono text-green-400 mb-2">? Calibrated ï¿½ idle: {calibration.idle.meanRms?.toFixed(4)} ï¿½ running: {calibration.running.meanRms?.toFixed(4)} ï¿½ on={calibration.onThreshold.toFixed(4)} ï¿½ off&lt;{calibration.offThreshold.toFixed(4)}</p>
                 : <p className="text-xs text-gray-500 mb-2">Not calibrated yet</p>}
               <div className="flex gap-2 flex-wrap">
                 <button onClick={startCalibrateIdle} disabled={calibration.idle.phase === "recording"}
                   className="px-3 py-1.5 bg-gray-600 hover:bg-gray-500 disabled:opacity-40 disabled:cursor-not-allowed rounded text-xs font-medium transition-colors">
-                  {calibration.idle.phase === "recording" ? `Recording idle… ${Math.min(Math.round((calibration.idle.rmsValues.length / (CALIB_DURATION_MS / RMS_INTERVAL_MS)) * 100), 100)}%`
+                  {calibration.idle.phase === "recording" ? `Recording idleï¿½ ${Math.min(Math.round((calibration.idle.rmsValues.length / (CALIB_DURATION_MS / RMS_INTERVAL_MS)) * 100), 100)}%`
                     : calibration.idle.phase === "done" ? `? Idle done (${calibration.idle.meanRms?.toFixed(4)})` : "Calibrate idle (10 s)"}
                 </button>
                 <button onClick={startCalibrateRunning} disabled={calibration.running.phase === "recording"}
                   className="px-3 py-1.5 bg-gray-600 hover:bg-gray-500 disabled:opacity-40 disabled:cursor-not-allowed rounded text-xs font-medium transition-colors">
-                  {calibration.running.phase === "recording" ? `Recording running… ${Math.min(Math.round((calibration.running.rmsValues.length / (CALIB_DURATION_MS / RMS_INTERVAL_MS)) * 100), 100)}%`
+                  {calibration.running.phase === "recording" ? `Recording runningï¿½ ${Math.min(Math.round((calibration.running.rmsValues.length / (CALIB_DURATION_MS / RMS_INTERVAL_MS)) * 100), 100)}%`
                     : calibration.running.phase === "done" ? `? Running done (${calibration.running.meanRms?.toFixed(4)})` : "Calibrate running (10 s)"}
                 </button>
               </div>
@@ -687,14 +729,14 @@ export default function SpikePage() {
             <div className="space-y-3">
               <p className="text-sm text-gray-300">Sound: <span className="font-semibold text-white">{teachStep.name}</span></p>
               <p className="text-sm text-emerald-400 font-semibold animate-pulse">
-                ? Recording… {Math.max(0, Math.ceil((teachStep.endMs - Date.now()) / 1000))} s
+                ? Recordingï¿½ {Math.max(0, Math.ceil((teachStep.endMs - Date.now()) / 1000))} s
               </p>
               <p className="text-xs text-gray-500">Make the sound now! Best-energy frame will be kept.</p>
             </div>
           )}
           {teachStep.kind === "done" && (
             <div className="space-y-3">
-              <p className="text-sm text-green-400 font-medium">? Sample 3/3 — Done! Prototype saved.</p>
+              <p className="text-sm text-green-400 font-medium">? Sample 3/3 ï¿½ Done! Prototype saved.</p>
               <button onClick={resetTeach} className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-600 rounded text-sm font-medium transition-colors">Teach another</button>
             </div>
           )}
@@ -707,20 +749,20 @@ export default function SpikePage() {
           <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wide mb-2">Taught sounds ({taughtSounds.length}/{MAX_SOUNDS})</h2>
           <ul className="space-y-3">
             {taughtSounds.map((s) => {
-              const met = metrics[s.label]
-              const sim = liveSims[s.label]
+              const met = metrics[s.id]
+              const sim = liveSims[s.id]
               const simPct = sim !== undefined ? Math.round(Math.max(0, sim) * 100) : null
               return (
-                <li key={s.label} className="flex flex-col gap-1.5 px-3 py-2 bg-gray-800 rounded">
+                <li key={s.id} className="flex flex-col gap-1.5 px-3 py-2 bg-gray-800 rounded">
                   <div className="flex items-center justify-between">
-                    <span className="text-sm text-white font-medium">{s.label}</span>
-                    <button onClick={() => deleteSound(s.label)} className="text-xs text-red-400 hover:text-red-300 transition-colors ml-3" title="Delete">?</button>
+                    <span className="text-sm text-white font-medium">{s.name}</span>
+                    <button onClick={() => deleteSound(s.id)} className="text-xs text-red-400 hover:text-red-300 transition-colors ml-3" title="Delete">?</button>
                   </div>
                   {/* Threshold slider */}
                   <div className="flex items-center gap-2">
                     <label className="text-xs text-gray-400 shrink-0">Threshold</label>
                     <input type="range" min={0.5} max={0.95} step={0.01} value={s.threshold}
-                      onChange={(e) => updateThreshold(s.label, parseFloat(e.target.value))}
+                      onChange={(e) => updateThreshold(s.id, parseFloat(e.target.value))}
                       className="flex-1 h-1 accent-indigo-500" />
                     <span className="text-xs font-mono text-gray-400 w-10 text-right">{s.threshold.toFixed(2)}</span>
                   </div>
@@ -737,12 +779,12 @@ export default function SpikePage() {
                     </div>
                   )}
                   {/* Detection count */}
-                  {detectionCounts[s.label] !== undefined && (
-                    <span className="text-xs font-mono text-emerald-400">{detectionCounts[s.label]} detection{detectionCounts[s.label] === 1 ? "" : "s"}</span>
+                  {detectionCounts[s.id] !== undefined && (
+                    <span className="text-xs font-mono text-emerald-400">{detectionCounts[s.id]} detection{detectionCounts[s.id] === 1 ? "" : "s"}</span>
                   )}
                   {met && <p className="text-xs font-mono text-gray-300">TP={met.TP} FP={met.FP} FN={met.FN}</p>}
                   {isListening && (
-                    <button onClick={() => iHeardIt(s.label)} className="self-start px-2 py-1 bg-amber-600 hover:bg-amber-500 rounded text-xs font-medium transition-colors">I heard it</button>
+                    <button onClick={() => iHeardIt(s.id)} className="self-start px-2 py-1 bg-amber-600 hover:bg-amber-500 rounded text-xs font-medium transition-colors">I heard it</button>
                   )}
                 </li>
               )
@@ -754,7 +796,7 @@ export default function SpikePage() {
       {/* Level meter + frame counter */}
       {isListening && (
         <div className="max-w-sm">
-          <p className="text-sm text-gray-400 mb-1">Level — {levelPct}%</p>
+          <p className="text-sm text-gray-400 mb-1">Level ï¿½ {levelPct}%</p>
           <div className="w-full h-5 bg-gray-800 rounded overflow-hidden">
             <div className="h-full bg-indigo-500 transition-none" style={{ width: `${levelPct}%` }} />
           </div>
@@ -792,7 +834,7 @@ export default function SpikePage() {
               </ul>
             </div>
           )}
-          <p className="mt-4 text-xs text-gray-500">Audio is processed on-device only — no samples are stored or sent anywhere.</p>
+          <p className="mt-4 text-xs text-gray-500">Audio is processed on-device only ï¿½ no samples are stored or sent anywhere.</p>
           <button onClick={exportResults} className="mt-4 px-4 py-2 bg-sky-700 hover:bg-sky-600 rounded font-medium text-sm transition-colors">Export results</button>
         </div>
       )}

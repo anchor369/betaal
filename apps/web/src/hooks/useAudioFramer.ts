@@ -11,10 +11,11 @@
  */
 
 import { useRef, useCallback } from "react"
+import { resampleLinear } from "@betaal/core"
 
 const TARGET_SR  = 16_000
-const FRAME_SIZE = 15_600  // 16000 × 0.975 s
-const HOP_SIZE   =  8_000  // 16000 × 0.5 s
+const FRAME_SIZE = 15_600  // 16000 ï¿½ 0.975 s
+const HOP_SIZE   =  8_000  // 16000 ï¿½ 0.5 s
 const WORKLET_URL = "/pcm-capture-processor.js"
 
 export type OnFrameCallback = (frame: Float32Array) => void
@@ -30,43 +31,21 @@ export function useAudioFramer(onFrame: OnFrameCallback): AudioFramerHandle {
   const ringRef         = useRef<Float32Array>(new Float32Array(FRAME_SIZE + HOP_SIZE))
   const writeRef        = useRef(0)
 
-  // Resampler state — persists across chunks
+  // Resampler state ï¿½ persists across chunks
   const nativeSRRef   = useRef(TARGET_SR)
   const fracOffsetRef = useRef(0)  // how many native samples are "owed" into the next chunk [0, ratio)
-
-  /**
-   * Synchronous linear interpolation resampler.
-   * Carries fractional position state via fracOffsetRef so chunk boundaries
-   * are seamless.
-   */
-  const resampleLinear = useCallback((chunk: Float32Array): Float32Array => {
-    const nativeSR = nativeSRRef.current
-    if (nativeSR === TARGET_SR) return chunk
-
-    const ratio = nativeSR / TARGET_SR          // e.g. 44100 / 16000 = 2.75625
-    const frac  = fracOffsetRef.current         // carry from previous chunk [0, ratio)
-
-    // Number of 16 kHz output samples this chunk produces
-    const totalNative = frac + chunk.length
-    const outLen = Math.floor(totalNative / ratio)
-
-    const out = new Float32Array(outLen)
-    for (let i = 0; i < outLen; i++) {
-      const srcPos = frac + i * ratio            // position within this chunk (float)
-      const lo     = Math.floor(srcPos)
-      const hi     = Math.min(lo + 1, chunk.length - 1)
-      const t      = srcPos - lo
-      out[i] = (chunk[lo] ?? 0) * (1 - t) + (chunk[hi] ?? 0) * t
-    }
-
-    // Carry the fractional remainder into the next chunk
-    fracOffsetRef.current = totalNative - outLen * ratio
-
-    return out
-  }, [])
+  const prevTailRef   = useRef(0)
 
   const handleChunk = useCallback((raw: Float32Array) => {
-    const resampled = resampleLinear(raw)
+    let resampled: Float32Array
+    if (nativeSRRef.current === TARGET_SR) {
+      resampled = raw
+    } else {
+      const result = resampleLinear(raw, nativeSRRef.current / TARGET_SR, fracOffsetRef.current, prevTailRef.current)
+      fracOffsetRef.current = result.frac
+      prevTailRef.current = result.tail
+      resampled = result.out
+    }
 
     // Grow ring buffer if needed
     let ring   = ringRef.current
@@ -88,7 +67,7 @@ export function useAudioFramer(onFrame: OnFrameCallback): AudioFramerHandle {
       if (remaining > 0) ring.copyWithin(0, HOP_SIZE, writeRef.current)
       writeRef.current = Math.max(0, remaining)
     }
-  }, [resampleLinear, onFrame])
+  }, [onFrame])
 
   const start = useCallback(async (ctx: AudioContext, source: MediaStreamAudioSourceNode) => {
     nativeSRRef.current   = ctx.sampleRate
@@ -99,7 +78,7 @@ export function useAudioFramer(onFrame: OnFrameCallback): AudioFramerHandle {
     const workletNode = new AudioWorkletNode(ctx, "pcm-capture-processor")
     workletNodeRef.current = workletNode
 
-    // Silent gain node — keeps Chrome from suspending the worklet when
+    // Silent gain node ï¿½ keeps Chrome from suspending the worklet when
     // there is no audible output on the graph
     const silentGain = ctx.createGain()
     silentGain.gain.value = 0
@@ -125,6 +104,7 @@ export function useAudioFramer(onFrame: OnFrameCallback): AudioFramerHandle {
     ringRef.current  = new Float32Array(FRAME_SIZE + HOP_SIZE)
     writeRef.current = 0
     fracOffsetRef.current = 0
+    prevTailRef.current = 0
   }, [])
 
   return { start, stop }

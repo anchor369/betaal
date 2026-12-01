@@ -36,9 +36,9 @@ Fix nine bugs found during the 30 Nov field test: duplicate-name state collision
     - _Bugs: 3, 4, 5, 7, 8_
 
 - [ ] 2. Sound identity and storage (`apps/web/src/pages/SpikePage.tsx`)
-  - [ ] 2.1 In `SpikePage.tsx` define `TaughtSound` interface `{ id: string; name: string; samples: number[][]; mean: number[]; threshold: number; cooldownMs: number; createdAt: number }` and replace `StoredPrototype`; add `V2_STORAGE_KEY = "betaal.sounds.v2"` constant; write `loadSounds(): TaughtSound[]` that reads v2, then falls back to reading `"betaal_prototypes"`, groups entries by label, assigns `crypto.randomUUID()` ids, sets `samples = [mean]`, `cooldownMs = 3000`, `createdAt = Date.now()`, writes v2, and returns the migrated list
+  - [x] 2.1 In `SpikePage.tsx` define `TaughtSound` interface `{ id: string; name: string; samples: number[][]; mean: number[]; threshold: number; cooldownMs: number; createdAt: number }` and replace `StoredPrototype`; add `V2_STORAGE_KEY = "betaal.sounds.v2"` constant; write `loadSounds(): TaughtSound[]` that reads v2, then falls back to reading `"betaal_prototypes"`, groups entries by label, assigns `crypto.randomUUID()` ids, sets `samples = [mean]`, `cooldownMs = 3000`, `createdAt = Date.now()`, writes v2, and returns the migrated list
     - _Bugs: 1_
-  - [ ] 2.2 In `SpikePage.tsx` rekey `debounceStatesRef` (map), `detectionCounts`, `metrics`, and `liveSims` from `proto.label` to `proto.id` throughout `handleFrame` and all setters; update `recomputeMetrics` and `iHeardIt` accordingly
+  - [x] 2.2 In `SpikePage.tsx` rekey `debounceStatesRef` (map), `detectionCounts`, `metrics`, and `liveSims` from `proto.label` to `proto.id` throughout `handleFrame` and all setters; update `recomputeMetrics` and `iHeardIt` accordingly
     - _Bugs: 1_
   - [ ] 2.3 In `SpikePage.tsx` update the teach-flow: at the "naming" step check whether `taughtSounds` already contains a sound with the same `name`; if so, show a radio choice "Add samples to existing sound (default)" vs "Create new sound with a different name"; when "Add samples" is chosen skip creating a new id and instead append the 3 new samples to the existing sound's `samples` array (capped at 10, newest first) and call `makePrototype` on all stored samples to recompute `mean` and `threshold`
     - _Bugs: 2_
@@ -60,7 +60,7 @@ Fix nine bugs found during the 30 Nov field test: duplicate-name state collision
     - _Bugs: 6_
 
 - [ ] 6. Wire, verify and document
-  - [ ] 6.1 Edit `apps/web/src/hooks/useAudioFramer.ts` — delete the inline `resampleLinear` `useCallback` closure; import `resampleLinear` from `@betaal/core`; pass `nativeSRRef.current / TARGET_SR` as `ratio` and `fracOffsetRef.current` as `frac`; set `fracOffsetRef.current = result.frac` after each call
+  - [x] 6.1 Edit `apps/web/src/hooks/useAudioFramer.ts` — delete the inline `resampleLinear` `useCallback` closure; import `resampleLinear` from `@betaal/core`; pass `nativeSRRef.current / TARGET_SR` as `ratio` and `fracOffsetRef.current` as `frac`; set `fracOffsetRef.current = result.frac` after each call
     - _Bugs: 8_
   - [ ] 6.2 Run `npm test --workspace packages/core` and `npm run build --workspace=apps/web`; fix any type errors or test failures
     - _Bugs: 1, 2, 3, 4, 5, 6, 7, 8, 9_
