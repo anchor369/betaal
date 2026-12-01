@@ -17,8 +17,8 @@
   - [x] 3.1 `describeRule` + `alertMessage` for en/hi/kn with unit tests (every kind × language returns non-empty text, no unreplaced `{placeholders}`)
   - _Requirements: 4_
 
-- [ ] 4. Stats & cost
-  - [ ] 4.1 `dailyCounts`, `runsFromEvents`, `runtimePerDay`, `estimateCost` + tests (cost ≥ 0, linear in minutes)
+- [x] 4. Stats & cost
+  - [x] 4.1 `dailyCounts`, `runsFromEvents`, `runtimePerDay`, `estimateCost` + tests (cost ≥ 0, linear in minutes)
   - _Requirements: 5_
 
 - [ ] 5. Export & verify

@@ -102,6 +102,25 @@
         "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
         "timestamp": 1796130759413
       }
+    ],
+    "4.1 `dailyCounts`, `runsFromEvents`, `runtimePerDay`, `estimateCost` + tests (cost ≥ 0, linear in minutes)": [
+      {
+        "executionId": "0f498e76-015b-4568-9785-2fdb237236e6",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796138182422
+      },
+      {
+        "executionId": "0f498e76-015b-4568-9785-2fdb237236e6",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796139564330
+      }
+    ],
+    "4. Stats & cost": [
+      {
+        "executionId": "0f498e76-015b-4568-9785-2fdb237236e6",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796139569737
+      }
     ]
   }
 }
