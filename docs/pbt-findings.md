@@ -55,3 +55,30 @@ Fast-check shrank to the minimal two-frame sequence; both frames are below thres
 **Now guarded by:** unit tests "fired flag is tied to the run (E6)".
 
 **Files changed:** `packages/core/src/rules/engine.ts`, `packages/core/src/rules/engine.test.ts`
+
+---
+
+## 2025-01-27 — describe: sound/machine name containing `{` or `}` corrupts template output
+
+**Property:** `Property: no placeholders survive > alertMessage: no placeholders, non-empty, for all kinds and languages`
+
+**Counterexample (shrunk after 194 tests, 4 shrinks):**
+```
+rule   = { kind: "sound_heard", soundId: "J", ... }
+names  = { "J": "{ " }   // name value contains a literal `{`
+lang   = "en"
+```
+
+**What failed:**
+`fill("{name} was heard.", { name: "{ " })` → `"{ was heard."`.
+The property asserts the output must not contain `{` or `}`, so this fails.
+
+**Root cause:** `fill` does one pass of `replaceAll` per key. If a resolved name itself contains `{` or `}`, those characters survive into the final string verbatim. The preceding `??` → `Object.hasOwn` refactor was correct but did not protect against this input class.
+
+**Fix (`packages/core/src/rules/describe.ts`):**
+Added `sanitizeName(raw)` which strips `{` and `}` from any resolved sound or machine name before it enters `fill`. Both `soundName` and `machineName` now call it. Valid real-world names (cooker, ಅಡಿಗೆ, washing machine) are unaffected.
+
+**Now guarded by:** property test `alertMessage: no placeholders, non-empty, for all kinds and languages` (fast-check seed −1816841680).
+
+**Files changed:** `packages/core/src/rules/describe.ts`
+

@@ -83,6 +83,25 @@
         "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
         "timestamp": 1796128271732
       }
+    ],
+    "3.1 `describeRule` + `alertMessage` for en/hi/kn with unit tests (every kind × language returns non-empty text, no unreplaced `{placeholders}`)": [
+      {
+        "executionId": "5da42f20-517a-4a1c-9e35-0f6be304bd12",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796130278437
+      },
+      {
+        "executionId": "5da42f20-517a-4a1c-9e35-0f6be304bd12",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796130759254
+      }
+    ],
+    "3. Language": [
+      {
+        "executionId": "5da42f20-517a-4a1c-9e35-0f6be304bd12",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796130759413
+      }
     ]
   }
 }

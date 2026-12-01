@@ -13,8 +13,8 @@
   - [x] 2.5 Property tests 1, 6, 7
   - _Requirements: 2, 3_
 
-- [ ] 3. Language
-  - [ ] 3.1 `describeRule` + `alertMessage` for en/hi/kn with unit tests (every kind × language returns non-empty text, no unreplaced `{placeholders}`)
+- [x] 3. Language
+  - [x] 3.1 `describeRule` + `alertMessage` for en/hi/kn with unit tests (every kind × language returns non-empty text, no unreplaced `{placeholders}`)
   - _Requirements: 4_
 
 - [ ] 4. Stats & cost
