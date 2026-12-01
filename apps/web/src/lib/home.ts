@@ -137,10 +137,43 @@ export async function listDevices(homeId: string): Promise<DeviceRow[]> {
 }
 
 /** Live device changes (heartbeats, new pairings). Returns an unsubscribe function. */
-export function watchDevices(homeId: string, onChange: () => void): () => void {
+export function watchDevices(homeId: string, onChange: () => void, onStatus?: (live: boolean) => void): () => void {
   const channel = supabase()
     .channel(`devices:${homeId}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'devices', filter: `home_id=eq.${homeId}` }, onChange)
+    .subscribe((status) => onStatus?.(status === 'SUBSCRIBED'));
+  return () => {
+    void supabase().removeChannel(channel);
+  };
+}
+
+export interface EventRow {
+  id: string;
+  device_id: string | null;
+  type: string;
+  state: string | null;
+  ts: string;
+}
+
+/** Newest events for the dashboard activity list. */
+export async function listRecentEvents(homeId: string, limit = 10): Promise<EventRow[]> {
+  const { data, error } = await supabase()
+    .from('events')
+    .select('id, device_id, type, state, ts')
+    .eq('home_id', homeId)
+    .order('ts', { ascending: false })
+    .limit(limit);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as EventRow[];
+}
+
+/** Live new events. Returns an unsubscribe function. */
+export function watchEvents(homeId: string, onInsert: (row: EventRow) => void): () => void {
+  const channel = supabase()
+    .channel(`events:${homeId}`)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'events', filter: `home_id=eq.${homeId}` }, (payload) =>
+      onInsert(payload.new as EventRow),
+    )
     .subscribe();
   return () => {
     void supabase().removeChannel(channel);
