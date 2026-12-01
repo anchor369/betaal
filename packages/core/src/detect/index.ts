@@ -1,7 +1,7 @@
-// Detection math — pure functions
+// Detection math â€” pure functions
 export { cosine } from "./cosine"
-export { makePrototype } from "./prototypes"
-export { step as debounceStep, initialDebounceState, type DebounceState } from "./debounce"
+export { makePrototype, defaultThreshold } from "./prototypes"
+export { debounceStep, initialDebounceState, type DebounceState } from "./debounce"
 export { windowRms, type AccelSample } from "./rms"
 export {
   step as hysteresisStep,
@@ -10,4 +10,6 @@ export {
   type HysteresisConfig,
   type HysteresisState,
 } from "./hysteresis"
-export { shouldFire } from "./background"
+export { shouldFire, evaluate } from "./background"
+export { resampleLinear } from "./resample"
+export { frameRms } from "./audio"

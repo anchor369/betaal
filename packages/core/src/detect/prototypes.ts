@@ -3,13 +3,15 @@ import { cosine } from './cosine';
 /**
  * Computes a prototype from a set of sample embeddings.
  *
+ * Returns:
  * - `mean`: element-wise average of all samples
  * - `threshold`: minimum pairwise cosine similarity among the samples minus
  *   0.05, clamped to [0.5, 0.95]
+ * - `meanSelfSim`: mean cosine similarity of each sample to the mean embedding
  */
 export function makePrototype(
   samples: Float32Array[],
-): { mean: Float32Array; threshold: number } {
+): { mean: Float32Array; threshold: number; meanSelfSim: number } {
   if (samples.length === 0) {
     throw new Error('makePrototype requires at least one sample');
   }
@@ -45,5 +47,25 @@ export function makePrototype(
   const raw = minSim - 0.05;
   const threshold = Math.max(0.5, Math.min(0.95, raw));
 
-  return { mean, threshold };
+  // --- meanSelfSim: mean cosine(sample, mean) over all samples ---
+  let selfSimSum = 0;
+  for (const s of samples) {
+    selfSimSum += cosine(s, mean);
+  }
+  const meanSelfSim = selfSimSum / samples.length;
+
+  return { mean, threshold, meanSelfSim };
+}
+
+/**
+ * Compute a detection threshold from quality metrics.
+ * Bug 4: replaces the fragile fixed auto-threshold with a data-driven formula.
+ *
+ * Result is clamped to [0.70, 0.90].
+ *
+ * @param meanSelfSim  Mean cosine similarity of training samples to their mean embedding.
+ * @param bgSim        Optional estimated background similarity (default 0.3).
+ */
+export function defaultThreshold(meanSelfSim: number, bgSim?: number): number {
+  return Math.max(0.70, Math.min(0.90, (meanSelfSim + (bgSim ?? 0.3)) / 2));
 }

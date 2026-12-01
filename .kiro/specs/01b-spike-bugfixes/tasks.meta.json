@@ -1,0 +1,38 @@
+{
+  "pbtResults": {
+    "1.2 Write property test for `resampleLinear` in `packages/core/src/detect/resample.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796108471280
+    },
+    "1.4 Write property test for `frameRms` in `packages/core/src/detect/audio.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796108475214
+    },
+    "1.6 Write property test for `defaultThreshold` in `packages/core/src/detect/prototypes.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796108478678
+    },
+    "1.8 Write property test for cooldown in `packages/core/src/detect/debounce.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796108483163
+    },
+    "1.9 Write property test for debounce independence in `packages/core/src/detect/debounce.test.ts`": {
+      "status": "passed",
+      "lastRunTimestamp": 1796108486701
+    }
+  },
+  "executionHistory": {
+    "1. Pure core changes (`packages/core/src/detect/`)": [
+      {
+        "executionId": "baa80406-6083-4d3c-af9b-be24b37e5250",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796107970443
+      },
+      {
+        "executionId": "baa80406-6083-4d3c-af9b-be24b37e5250",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796108500262
+      }
+    ]
+  }
+}

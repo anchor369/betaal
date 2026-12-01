@@ -88,3 +88,45 @@ describe('makePrototype – property test 2', () => {
     );
   });
 });
+
+// ── property test 4: defaultThreshold ────────────────────────────────────────
+// Validates: Bug 4
+
+import { defaultThreshold } from './prototypes'
+
+describe('defaultThreshold', () => {
+  /**
+   * Property 4a: result is always in [0.70, 0.90].
+   */
+  it('always in [0.70, 0.90]', () => {
+    fc.assert(
+      fc.property(
+        fc.float({ min: -1, max: 1, noNaN: true }),
+        fc.option(fc.float({ min: 0, max: 1, noNaN: true })),
+        (meanSelfSim, bgSim) => {
+          const t = defaultThreshold(meanSelfSim, bgSim ?? undefined)
+          return t >= 0.70 && t <= 0.90
+        }
+      ),
+      { numRuns: 1000 }
+    )
+  })
+
+  /**
+   * Property 4b: non-decreasing as meanSelfSim increases (fixed bgSim).
+   */
+  it('non-decreasing as meanSelfSim increases (fixed bgSim)', () => {
+    fc.assert(
+      fc.property(
+        fc.float({ min: -1, max: Math.fround(0.99), noNaN: true }),
+        fc.float({ min: 0, max: 1, noNaN: true }),
+        fc.float({ min: 0, max: 1, noNaN: true }),
+        (m1, delta, bgSim) => {
+          const m2 = m1 + delta * 0.01 // m2 >= m1
+          return defaultThreshold(m1, bgSim) <= defaultThreshold(m2, bgSim) + 1e-9
+        }
+      ),
+      { numRuns: 1000 }
+    )
+  })
+})
