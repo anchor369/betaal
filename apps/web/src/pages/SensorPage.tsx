@@ -23,6 +23,8 @@ export default function SensorPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(0);
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState<{ count: number; at: string } | null>(null);
 
   // Heartbeat + outbox while this phone is a paired sensor
   useEffect(() => {
@@ -62,7 +64,18 @@ export default function SensorPage() {
       ref_id: identity.deviceId,
       ts: new Date().toISOString(),
     });
-    setPending(await pendingCount());
+    setSending(true);
+    // Wait up to 5 s for the outbox to confirm the write, so the button shows a result.
+    let left = await pendingCount();
+    for (let i = 0; i < 20 && left > 0; i++) {
+      await new Promise((r) => window.setTimeout(r, 250));
+      left = await pendingCount();
+    }
+    setPending(left);
+    setSending(false);
+    if (left === 0) {
+      setSent((prev) => ({ count: (prev?.count ?? 0) + 1, at: new Date().toLocaleTimeString() }));
+    }
   };
 
   if (!identity) {
@@ -103,10 +116,24 @@ export default function SensorPage() {
       <p className="text-xl text-ash">{identity.name}</p>
       <p className="font-heading text-6xl font-bold text-ghost">Paired</p>
       <p className="max-w-sm text-ash">This phone is connected to your home and sends a heartbeat every 30 seconds. The listening screen arrives with the rule engine.</p>
-      <button type="button" onClick={() => void sendTestEvent()} className="h-14 rounded-xl border-2 border-ghost px-6 text-lg font-bold text-ghost">
-        Send a test event
+      <p className="max-w-sm rounded-xl bg-dusk p-3 text-sm text-ash">
+        Keep this screen open and the phone on charge. Android pauses minimised tabs, so the dashboard shows OFFLINE until you come back here.
+      </p>
+      <button
+        type="button"
+        disabled={sending}
+        onClick={() => void sendTestEvent()}
+        className="h-14 rounded-xl border-2 border-ghost px-6 text-lg font-bold text-ghost transition active:scale-95 disabled:opacity-50"
+      >
+        {sending ? 'Sending…' : 'Send a test event'}
       </button>
-      <p className="text-ash">{pending === 0 ? 'All events synced' : `${pending} event(s) waiting to sync`}</p>
+      <p role="status" className={pending > 0 ? 'font-bold text-diya' : sent ? 'font-bold text-jade' : 'text-ash'}>
+        {pending > 0
+          ? `${pending} event(s) waiting to sync. They will send when the internet is back.`
+          : sent
+            ? `✓ Test event saved at ${sent.at} (${sent.count} this session)`
+            : 'All events synced'}
+      </p>
       <Link to="/spike" className="text-ash underline">
         Open the test page
       </Link>

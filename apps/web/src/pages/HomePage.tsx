@@ -5,6 +5,14 @@ import { createPairCode, getOrCreateHome, isOnline, listDevices, pairUrl, watchD
 import { supabaseConfigured } from '../lib/supabase';
 import { SetupNeeded } from './SetupNeeded';
 
+function ago(iso: string, now: number): string {
+  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+
 interface Pairing {
   code: string;
   expiresAt: number;
@@ -87,7 +95,10 @@ export default function HomePage() {
               const online = isOnline(d.last_seen, now);
               return (
                 <li key={d.id} className="flex items-center justify-between rounded-xl bg-night px-4 py-3">
-                  <span className="font-bold">{d.name}</span>
+                  <span className="flex flex-col">
+                    <span className="font-bold">{d.name}</span>
+                    <span className="text-sm text-ash">Last seen {ago(d.last_seen, now)}</span>
+                  </span>
                   <span className={`flex items-center gap-2 font-bold ${online ? 'text-jade' : 'text-ash'}`}>
                     <span aria-hidden="true" className={`h-3 w-3 rounded-full ${online ? 'bg-jade' : 'bg-ash'}`} />
                     {online ? 'ONLINE' : 'OFFLINE'}
@@ -102,7 +113,7 @@ export default function HomePage() {
           <section className="flex flex-col items-center gap-3 rounded-2xl bg-dusk p-5 text-center">
             <h2 className="text-xl font-bold">Scan with the old phone</h2>
             <img src={pairing.qr} alt={`Pairing QR code for code ${pairing.code}`} className="h-64 w-64 rounded-xl" />
-            <p className="text-ash">Or open betaal on that phone and type this code:</p>
+            <p className="text-ash">Or open Betaal on that phone and type this code. The new phone appears in the list above once it pairs.</p>
             <p className="font-mono text-4xl font-bold tracking-[0.3em] text-ghost">{pairing.code}</p>
             <p className={secondsLeft > 0 ? 'text-ash' : 'font-bold text-sindoor'}>
               {secondsLeft > 0 ? `Expires in ${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}` : 'Expired. Tap "Add a Betaal" for a new code.'}
