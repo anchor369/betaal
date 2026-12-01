@@ -83,3 +83,11 @@ export function startOutbox(): () => void {
     window.clearTimeout(timer);
   };
 }
+
+/** Drop everything waiting to send (used when this phone is unpaired or removed). */
+export async function clearOutbox(): Promise<void> {
+  await load();
+  state = emptyOutbox();
+  await save();
+  window.clearTimeout(timer);
+}

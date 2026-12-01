@@ -90,7 +90,10 @@ export async function joinHome(code: string, deviceName: string): Promise<Sensor
   }
   const row = (Array.isArray(data) ? data[0] : data) as { joined_home_id: string; joined_device_id: string } | undefined;
   if (!row) return { error: 'unknown', message: 'No device returned' };
-  const identity: SensorIdentity = { homeId: row.joined_home_id, deviceId: row.joined_device_id, name: deviceName };
+  // The server may have picked the name ("Betaal 2") or kept this phone's existing one.
+  const { data: dev } = await supabase().from('devices').select('name').eq('id', row.joined_device_id).maybeSingle();
+  const name = (dev as { name?: string } | null)?.name ?? (deviceName || 'Betaal');
+  const identity: SensorIdentity = { homeId: row.joined_home_id, deviceId: row.joined_device_id, name };
   localStorage.setItem(DEVICE_KEY, JSON.stringify(identity));
   return identity;
 }
@@ -192,4 +195,29 @@ export function watchEvents(homeId: string, onInsert: (row: EventRow) => void): 
   return () => {
     void supabase().removeChannel(channel);
   };
+}
+
+export interface PairCodeStatus {
+  used: boolean;
+  deviceId: string | null;
+  deviceName: string | null;
+}
+
+/** Has this pairing code been scanned yet? Owner only. */
+export async function pairCodeStatus(code: string): Promise<PairCodeStatus> {
+  const { data, error } = await supabase().rpc('pair_code_status', { pair_code: code });
+  if (error) throw new Error(error.message);
+  const row = (Array.isArray(data) ? data[0] : data) as { used: boolean; device_id: string | null; device_name: string | null } | undefined;
+  return { used: row?.used ?? false, deviceId: row?.device_id ?? null, deviceName: row?.device_name ?? null };
+}
+
+/** Remove a device. The owner can remove any; a phone can remove itself. */
+export async function removeDevice(deviceId: string): Promise<void> {
+  const { error } = await supabase().rpc('remove_device', { device: deviceId });
+  if (error) throw new Error(error.message);
+}
+
+export async function renameDevice(deviceId: string, name: string): Promise<void> {
+  const { error } = await supabase().rpc('rename_device', { device: deviceId, new_name: name });
+  if (error) throw new Error(error.message);
 }

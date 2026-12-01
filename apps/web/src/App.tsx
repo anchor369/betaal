@@ -4,8 +4,12 @@ import AlertsDemoPage from './pages/AlertsDemoPage'
 import HomePage from './pages/HomePage'
 import SensorPage from './pages/SensorPage'
 import { AlertProvider } from './alerts'
+import { savedSensor } from './lib/home'
 
-/** Routes: / dashboard, /s sensor (pairs with ?pair=CODE), /spike test page. ?demo=alerts works on any route. */
+/**
+ * Routes: / dashboard (a paired sensor phone goes straight to /s), /dashboard always the dashboard,
+ * /s sensor (pairs with ?pair=CODE), /spike test page. ?demo=alerts works on any route.
+ */
 export default function App() {
   const demo = new URLSearchParams(window.location.search).get('demo')
   return (
@@ -15,7 +19,8 @@ export default function App() {
       ) : (
         <BrowserRouter>
           <Routes>
-            <Route path="/" element={<HomePage />} />
+            <Route path="/" element={savedSensor() ? <Navigate to="/s" replace /> : <HomePage />} />
+            <Route path="/dashboard" element={<HomePage />} />
             <Route path="/s" element={<SensorPage />} />
             <Route path="/spike" element={<SpikePage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

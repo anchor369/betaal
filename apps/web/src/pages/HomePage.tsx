@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Link } from 'react-router-dom';
 import {
@@ -7,7 +7,10 @@ import {
   isOnline,
   listDevices,
   listRecentEvents,
+  pairCodeStatus,
   pairUrl,
+  removeDevice,
+  renameDevice,
   watchDevices,
   watchEvents,
   type DeviceRow,
@@ -49,7 +52,8 @@ export default function HomePage() {
   const [freshId, setFreshId] = useState<string | null>(null);
   const [live, setLive] = useState(false);
   const [justPaired, setJustPaired] = useState<string | null>(null);
-  const knownIds = useRef<Set<string> | null>(null);
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
 
   const refresh = useCallback(async (h: string) => {
     try {
@@ -97,24 +101,46 @@ export default function HomePage() {
     };
   }, [refresh]);
 
-  // Close the QR panel as soon as a new phone pairs.
+  // While a QR is showing, check every 2 s whether a phone has used it; then close it.
   useEffect(() => {
-    const ids = devices.filter((d) => d.kind === 'sensor').map((d) => d.id);
-    if (!pairing) {
-      knownIds.current = null;
-      return;
+    if (!pairing || !homeId) return;
+    const code = pairing.code;
+    const id = window.setInterval(() => {
+      pairCodeStatus(code)
+        .then((st) => {
+          if (!st.used) return;
+          const existed = devices.some((d) => d.id === st.deviceId);
+          setPairing((p) => (p?.code === code ? null : p));
+          setJustPaired(`${st.deviceName ?? 'Phone'} ${existed ? 'reconnected' : 'paired'}`);
+          window.setTimeout(() => setJustPaired(null), 6_000);
+          void refresh(homeId);
+        })
+        .catch(() => {});
+    }, 2_000);
+    return () => window.clearInterval(id);
+  }, [pairing, homeId, devices, refresh]);
+
+  const saveName = async () => {
+    if (!editing || !homeId) return;
+    try {
+      await renameDevice(editing.id, editing.name);
+      setEditing(null);
+      void refresh(homeId);
+    } catch (e) {
+      setError((e as Error).message);
     }
-    if (knownIds.current === null) {
-      knownIds.current = new Set(ids);
-      return;
+  };
+
+  const remove = async (deviceId: string) => {
+    if (!homeId) return;
+    try {
+      await removeDevice(deviceId);
+      setConfirmRemove(null);
+      void refresh(homeId);
+    } catch (e) {
+      setError((e as Error).message);
     }
-    const added = devices.find((d) => d.kind === 'sensor' && !knownIds.current!.has(d.id));
-    if (added) {
-      setPairing(null);
-      setJustPaired(added.name);
-      window.setTimeout(() => setJustPaired(null), 6_000);
-    }
-  }, [devices, pairing]);
+  };
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 5_000);
@@ -127,7 +153,6 @@ export default function HomePage() {
     try {
       const { code, expiresAt } = await createPairCode(homeId);
       const qr = await QRCode.toDataURL(pairUrl(code), { margin: 1, width: 320, color: { dark: '#0E0B1F', light: '#E9E6FF' } });
-      knownIds.current = new Set(devices.filter((d) => d.kind === 'sensor').map((d) => d.id));
       setPairing({ code, expiresAt, qr });
     } catch (e) {
       setError((e as Error).message);
@@ -151,7 +176,7 @@ export default function HomePage() {
 
         {justPaired && (
           <p role="status" className="rounded-xl bg-jade/20 p-3 font-bold text-jade">
-            ✓ {justPaired} paired
+            ✓ {justPaired}
           </p>
         )}
 
@@ -171,15 +196,66 @@ export default function HomePage() {
             {sensors.map((d) => {
               const online = isOnline(d.last_seen, now);
               return (
-                <li key={d.id} className="flex items-center justify-between rounded-xl bg-night px-4 py-3">
-                  <span className="flex flex-col">
-                    <span className="font-bold">{d.name}</span>
-                    <span className="text-sm text-ash">Last seen {ago(d.last_seen, now)}</span>
-                  </span>
-                  <span className={`flex items-center gap-2 font-bold ${online ? 'text-jade' : 'text-ash'}`}>
-                    <span aria-hidden="true" className={`h-3 w-3 rounded-full ${online ? 'bg-jade' : 'bg-ash'}`} />
-                    {online ? 'ONLINE' : 'OFFLINE'}
-                  </span>
+                <li key={d.id} className="flex flex-col gap-3 rounded-xl bg-night px-4 py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    {editing?.id === d.id ? (
+                      <form
+                        className="flex flex-1 gap-2"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void saveName();
+                        }}
+                      >
+                        <input
+                          autoFocus
+                          value={editing.name}
+                          maxLength={40}
+                          aria-label={`New name for ${d.name}`}
+                          onChange={(e) => setEditing({ id: d.id, name: e.target.value })}
+                          className="h-10 min-w-0 flex-1 rounded-lg bg-dusk px-3 text-mist"
+                        />
+                        <button type="submit" disabled={!editing.name.trim()} className="h-10 rounded-lg bg-ghost px-3 font-bold text-night disabled:opacity-40">
+                          Save
+                        </button>
+                        <button type="button" onClick={() => setEditing(null)} className="h-10 rounded-lg border border-ash px-3">
+                          Cancel
+                        </button>
+                      </form>
+                    ) : (
+                      <span className="flex flex-col">
+                        <span className="font-bold">{d.name}</span>
+                        <span className="text-sm text-ash">Last seen {ago(d.last_seen, now)}</span>
+                      </span>
+                    )}
+                    {editing?.id !== d.id && (
+                      <span className={`flex items-center gap-2 font-bold ${online ? 'text-jade' : 'text-ash'}`}>
+                        <span aria-hidden="true" className={`h-3 w-3 rounded-full ${online ? 'bg-jade' : 'bg-ash'}`} />
+                        {online ? 'ONLINE' : 'OFFLINE'}
+                      </span>
+                    )}
+                  </div>
+                  {confirmRemove === d.id ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm">Remove {d.name}? That phone will need a new code to pair again.</span>
+                      <button type="button" onClick={() => void remove(d.id)} className="h-9 rounded-lg bg-sindoor px-3 font-bold text-night">
+                        Remove
+                      </button>
+                      <button type="button" onClick={() => setConfirmRemove(null)} className="h-9 rounded-lg border border-ash px-3">
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    editing?.id !== d.id && (
+                      <div className="flex gap-4 text-sm text-ash">
+                        <button type="button" onClick={() => setEditing({ id: d.id, name: d.name })} className="underline">
+                          Rename
+                        </button>
+                        <button type="button" onClick={() => setConfirmRemove(d.id)} className="underline">
+                          Remove
+                        </button>
+                      </div>
+                    )
+                  )}
                 </li>
               );
             })}
