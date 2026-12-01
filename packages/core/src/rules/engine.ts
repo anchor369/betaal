@@ -19,29 +19,34 @@ export interface SoundCountState {
 export interface MachineRunState {
   isRunning: boolean
   runStartTs: number | null
-  alreadyFiredTooLong: boolean
+  // No alreadyFiredTooLong — moved to EngineState.firedThisRun (keyed by ruleId)
 }
 
 export interface EngineState {
   lastTs: number
-  soundCounts: Record<string, SoundCountState>
-  machineRuns: Record<string, MachineRunState>
+  soundCounts: Record<string, SoundCountState>  // keyed by ruleId
+  machineRuns: Record<string, MachineRunState>  // keyed by machineId
+  firedThisRun: Record<string, boolean>         // keyed by ruleId — running_too_long once-per-run
 }
 
 // ── Initial state ─────────────────────────────────────────────────────────────
 
 export function initialEngineState(): EngineState {
-  return { lastTs: 0, soundCounts: {}, machineRuns: {} }
+  return { lastTs: 0, soundCounts: {}, machineRuns: {}, firedThisRun: {} }
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function defaultMachineRunState(): MachineRunState {
-  return { isRunning: false, runStartTs: null, alreadyFiredTooLong: false }
+  return { isRunning: false, runStartTs: null }
 }
 
 function defaultSoundCountState(): SoundCountState {
   return { currentCount: 0, lastEventTs: null }
+}
+
+function roundDurationMinutes(durationMs: number): number {
+  return Math.round((durationMs / 60_000) * 10) / 10
 }
 
 // ── step ──────────────────────────────────────────────────────────────────────
@@ -51,17 +56,16 @@ export function step(
   input: DetectorEvent,
   rules: Rule[],
 ): { state: EngineState; alerts: Alert[] } {
-  // 1. Out-of-order guard
-  if (input.ts <= state.lastTs) {
+  // 1. Out-of-order guard — strictly less than; same-ts events ARE processed (E3 fix)
+  if (input.ts < state.lastTs) {
     return { state, alerts: [] }
   }
 
-  // 2. Update lastTs (work on a copy)
-  let nextState: EngineState = {
-    lastTs: input.ts,
-    soundCounts: { ...state.soundCounts },
-    machineRuns: { ...state.machineRuns },
-  }
+  // 2. Update lastTs (work on mutable copies of each slice)
+  let soundCounts = { ...state.soundCounts }
+  let machineRuns = { ...state.machineRuns }
+  let firedThisRun = { ...state.firedThisRun }
+  const lastTs = input.ts
 
   const alerts: Alert[] = []
   const enabledRules = rules.filter((r) => r.enabled)
@@ -69,83 +73,88 @@ export function step(
   // ── machine_state event ───────────────────────────────────────────────────
   if (input.kind === "machine_state") {
     const machineId = input.machineId
-
-    // For IDLE: read runStartTs BEFORE updating machine state
-    const prevRun: MachineRunState =
-      nextState.machineRuns[machineId] ?? defaultMachineRunState()
+    const prevRun: MachineRunState = machineRuns[machineId] ?? defaultMachineRunState()
 
     if (input.state === "RUNNING") {
-      // 3a. Update machine run tracking for RUNNING
-      nextState = {
-        ...nextState,
-        machineRuns: {
-          ...nextState.machineRuns,
-          [machineId]: { isRunning: true, runStartTs: input.ts, alreadyFiredTooLong: false },
-        },
-      }
+      // E2 fix: ignore duplicate RUNNING (keep original start)
+      if (prevRun.isRunning) {
+        // Already running — skip
+      } else {
+        machineRuns = { ...machineRuns, [machineId]: { isRunning: true, runStartTs: input.ts } }
 
-      // 5a. running_too_long (duration=0 here, never fires per schema min=1)
-      for (const rule of enabledRules) {
-        if (rule.kind !== "running_too_long" || rule.machineId !== machineId) continue
-        const run = nextState.machineRuns[machineId]!
-        const durationMs = input.ts - run.runStartTs!
-        if (durationMs > rule.maxMinutes * 60_000 && !run.alreadyFiredTooLong) {
-          alerts.push({
-            ruleId: rule.id,
-            kind: "running_too_long",
-            severity: rule.severity,
-            ts: input.ts,
-            data: { durationMinutes: durationMs / 60_000, maxMinutes: rule.maxMinutes },
-          })
-          nextState = {
-            ...nextState,
-            machineRuns: {
-              ...nextState.machineRuns,
-              [machineId]: { ...nextState.machineRuns[machineId]!, alreadyFiredTooLong: true },
-            },
+        // E1 fix: clear firedThisRun for all running_too_long rules on this machine
+        const updatedFired = { ...firedThisRun }
+        for (const rule of enabledRules) {
+          if (rule.kind === "running_too_long" && rule.machineId === machineId) {
+            updatedFired[rule.id] = false
           }
         }
+        firedThisRun = updatedFired
       }
     } else {
-      // IDLE: fire stopped_early / cycle_done using OLD runStartTs, then update
-      if (prevRun.isRunning && prevRun.runStartTs !== null) {
+      // IDLE
+      // E2 fix: ignore spurious IDLE when not running
+      if (!prevRun.isRunning || prevRun.runStartTs === null) {
+        // Not running — ignore
+      } else {
         const durationMs = input.ts - prevRun.runStartTs
 
+        // E5 fix: check running_too_long BEFORE clearing the run
         for (const rule of enabledRules) {
-          if (rule.kind === "stopped_early" && rule.machineId === machineId) {
-            const threshold = rule.expectedMinutes * (1 - rule.tolerancePercent / 100) * 60_000
-            if (durationMs < threshold) {
-              alerts.push({
-                ruleId: rule.id,
-                kind: "stopped_early",
-                severity: rule.severity,
-                ts: input.ts,
-                data: { durationMinutes: durationMs / 60_000, expectedMinutes: rule.expectedMinutes },
-              })
-            }
-          }
-
-          if (rule.kind === "cycle_done" && rule.machineId === machineId) {
-            if (durationMs >= rule.minRunMinutes * 60_000) {
-              alerts.push({
-                ruleId: rule.id,
-                kind: "cycle_done",
-                severity: rule.severity,
-                ts: input.ts,
-                data: { durationMinutes: durationMs / 60_000 },
-              })
-            }
+          if (rule.kind !== "running_too_long" || rule.machineId !== machineId) continue
+          if (durationMs > rule.maxMinutes * 60_000 && !firedThisRun[rule.id]) {
+            alerts.push({
+              ruleId: rule.id,
+              kind: "running_too_long",
+              severity: rule.severity,
+              ts: input.ts,
+              data: {
+                durationMinutes: roundDurationMinutes(durationMs),
+                maxMinutes: rule.maxMinutes,
+              },
+            })
+            firedThisRun = { ...firedThisRun, [rule.id]: true }
           }
         }
-      }
 
-      // 3b. Update machine run tracking for IDLE
-      nextState = {
-        ...nextState,
-        machineRuns: {
-          ...nextState.machineRuns,
-          [machineId]: { isRunning: false, runStartTs: null, alreadyFiredTooLong: false },
-        },
+        // Check stopped_early
+        for (const rule of enabledRules) {
+          if (rule.kind !== "stopped_early" || rule.machineId !== machineId) continue
+          const threshold = rule.expectedMinutes * (1 - rule.tolerancePercent / 100) * 60_000
+          if (durationMs < threshold) {
+            alerts.push({
+              ruleId: rule.id,
+              kind: "stopped_early",
+              severity: rule.severity,
+              ts: input.ts,
+              data: {
+                // E4 fix: round to 1 decimal
+                durationMinutes: roundDurationMinutes(durationMs),
+                expectedMinutes: rule.expectedMinutes,
+              },
+            })
+          }
+        }
+
+        // Check cycle_done
+        for (const rule of enabledRules) {
+          if (rule.kind !== "cycle_done" || rule.machineId !== machineId) continue
+          if (durationMs >= rule.minRunMinutes * 60_000) {
+            alerts.push({
+              ruleId: rule.id,
+              kind: "cycle_done",
+              severity: rule.severity,
+              ts: input.ts,
+              data: {
+                // E4 fix: round to 1 decimal
+                durationMinutes: roundDurationMinutes(durationMs),
+              },
+            })
+          }
+        }
+
+        // Clear the run
+        machineRuns = { ...machineRuns, [machineId]: { isRunning: false, runStartTs: null } }
       }
     }
   }
@@ -153,7 +162,7 @@ export function step(
   // ── sound event ───────────────────────────────────────────────────────────
   if (input.kind === "sound") {
     for (const rule of enabledRules) {
-      // 4a. sound_heard
+      // sound_heard
       if (rule.kind === "sound_heard" && rule.soundId === input.soundId) {
         alerts.push({
           ruleId: rule.id,
@@ -164,10 +173,9 @@ export function step(
         })
       }
 
-      // 4b. sound_count
+      // sound_count
       if (rule.kind === "sound_count" && rule.soundId === input.soundId) {
-        const sc: SoundCountState =
-          nextState.soundCounts[rule.id] ?? defaultSoundCountState()
+        const sc: SoundCountState = soundCounts[rule.id] ?? defaultSoundCountState()
 
         let currentCount = sc.currentCount
         const lastEventTs = sc.lastEventTs
@@ -190,35 +198,24 @@ export function step(
           currentCount = 0
         }
 
-        nextState = {
-          ...nextState,
-          soundCounts: {
-            ...nextState.soundCounts,
-            [rule.id]: { currentCount, lastEventTs: input.ts },
-          },
-        }
+        soundCounts = { ...soundCounts, [rule.id]: { currentCount, lastEventTs: input.ts } }
       }
     }
   }
 
   // ── tick event ────────────────────────────────────────────────────────────
   if (input.kind === "tick") {
-    // sound_count session expiry (no alerts)
+    // sound_count session expiry (no alerts — just reset count)
     for (const rule of enabledRules) {
-      if (rule.kind === "sound_count") {
-        const sc: SoundCountState =
-          nextState.soundCounts[rule.id] ?? defaultSoundCountState()
-        if (
-          sc.lastEventTs !== null &&
-          input.ts - sc.lastEventTs > rule.resetAfterMinutes * 60_000
-        ) {
-          nextState = {
-            ...nextState,
-            soundCounts: {
-              ...nextState.soundCounts,
-              [rule.id]: { currentCount: 0, lastEventTs: sc.lastEventTs },
-            },
-          }
+      if (rule.kind !== "sound_count") continue
+      const sc: SoundCountState = soundCounts[rule.id] ?? defaultSoundCountState()
+      if (
+        sc.lastEventTs !== null &&
+        input.ts - sc.lastEventTs > rule.resetAfterMinutes * 60_000
+      ) {
+        soundCounts = {
+          ...soundCounts,
+          [rule.id]: { currentCount: 0, lastEventTs: sc.lastEventTs },
         }
       }
     }
@@ -226,31 +223,32 @@ export function step(
     // running_too_long for all running machines
     for (const rule of enabledRules) {
       if (rule.kind !== "running_too_long") continue
-      const run: MachineRunState =
-        nextState.machineRuns[rule.machineId] ?? defaultMachineRunState()
+      const run: MachineRunState = machineRuns[rule.machineId] ?? defaultMachineRunState()
       if (!run.isRunning || run.runStartTs === null) continue
 
       const durationMs = input.ts - run.runStartTs
-      if (durationMs > rule.maxMinutes * 60_000 && !run.alreadyFiredTooLong) {
+      // E1 fix: check firedThisRun[rule.id] (not per-machine flag)
+      if (durationMs > rule.maxMinutes * 60_000 && !firedThisRun[rule.id]) {
         alerts.push({
           ruleId: rule.id,
           kind: "running_too_long",
           severity: rule.severity,
           ts: input.ts,
-          data: { durationMinutes: durationMs / 60_000, maxMinutes: rule.maxMinutes },
-        })
-        nextState = {
-          ...nextState,
-          machineRuns: {
-            ...nextState.machineRuns,
-            [rule.machineId]: { ...run, alreadyFiredTooLong: true },
+          data: {
+            // E4 fix: round to 1 decimal
+            durationMinutes: roundDurationMinutes(durationMs),
+            maxMinutes: rule.maxMinutes,
           },
-        }
+        })
+        firedThisRun = { ...firedThisRun, [rule.id]: true }
       }
     }
   }
 
-  return { state: nextState, alerts }
+  return {
+    state: { lastTs, soundCounts, machineRuns, firedThisRun },
+    alerts,
+  }
 }
 
 // ── Rule type guards (used in tests) ─────────────────────────────────────────
