@@ -9,3 +9,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv
 }
+
+/** Short git commit of this build ("local" outside Vercel). Set in vite.config.ts. */
+declare const __BUILD_ID__: string;

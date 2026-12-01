@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { joinHome, savedSensor, startHeartbeat, type SensorIdentity } from '../lib/home';
+import { forgetSensor, joinHome, savedSensor, startHeartbeat, type HeartbeatStatus, type SensorIdentity } from '../lib/home';
 import { pendingCount, queue, startOutbox } from '../lib/outbox';
 import { supabaseConfigured } from '../lib/supabase';
 import { SetupNeeded } from './SetupNeeded';
@@ -25,11 +25,12 @@ export default function SensorPage() {
   const [pending, setPending] = useState(0);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<{ count: number; at: string } | null>(null);
+  const [beat, setBeat] = useState<HeartbeatStatus | null>(null);
 
   // Heartbeat + outbox while this phone is a paired sensor
   useEffect(() => {
     if (!identity) return;
-    const stopBeat = startHeartbeat(identity.deviceId);
+    const stopBeat = startHeartbeat(identity.deviceId, setBeat);
     const stopOutbox = startOutbox();
     const id = window.setInterval(() => void pendingCount().then(setPending), 2_000);
     return () => {
@@ -76,6 +77,13 @@ export default function SensorPage() {
     if (left === 0) {
       setSent((prev) => ({ count: (prev?.count ?? 0) + 1, at: new Date().toLocaleTimeString() }));
     }
+  };
+
+  const repair = () => {
+    forgetSensor();
+    setIdentity(null);
+    setBeat(null);
+    setSent(null);
   };
 
   if (!identity) {
@@ -134,9 +142,22 @@ export default function SensorPage() {
             ? `✓ Test event saved at ${sent.at} (${sent.count} this session)`
             : 'All events synced'}
       </p>
+      <p role="status" className={`text-sm ${beat && !beat.ok ? 'font-bold text-sindoor' : 'text-ash'}`}>
+        {beat === null
+          ? 'Heartbeat: connecting…'
+          : beat.ok
+            ? `Heartbeat ✓ ${new Date(beat.at).toLocaleTimeString()}`
+            : `Heartbeat failed: ${beat.message}`}
+      </p>
+      {beat && !beat.ok && beat.lost && (
+        <button type="button" onClick={repair} className="h-12 rounded-xl bg-sindoor px-5 font-bold text-night">
+          Pair this phone again
+        </button>
+      )}
       <Link to="/spike" className="text-ash underline">
         Open the test page
       </Link>
+      <p className="text-xs text-ash/60">Build {__BUILD_ID__}</p>
     </main>
   );
 }

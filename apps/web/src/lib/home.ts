@@ -109,15 +109,29 @@ export function forgetSensor(): void {
   localStorage.removeItem(DEVICE_KEY);
 }
 
-/** Update `last_seen` now and every 30 s. Returns a stop function. */
-export function startHeartbeat(deviceId: string, everyMs = 30_000): () => void {
-  const beat = () => {
-    void supabase().from('devices').update({ last_seen: new Date().toISOString() }).eq('id', deviceId);
+export type HeartbeatStatus = { ok: true; at: string } | { ok: false; message: string; lost: boolean };
+
+/**
+ * Mark this phone as seen (server clock) now, every 30 s, and when the tab comes back.
+ * Reports each result so the sensor screen can show it. Returns a stop function.
+ */
+export function startHeartbeat(deviceId: string, onStatus?: (s: HeartbeatStatus) => void, everyMs = 30_000): () => void {
+  const beat = async () => {
+    try {
+      const { data, error } = await supabase().rpc('heartbeat', { device: deviceId });
+      if (error) {
+        onStatus?.({ ok: false, message: error.message, lost: error.message.includes('device not found') });
+      } else {
+        onStatus?.({ ok: true, at: String(data) });
+      }
+    } catch (e) {
+      onStatus?.({ ok: false, message: (e as Error).message, lost: false });
+    }
   };
-  beat();
-  const id = window.setInterval(beat, everyMs);
+  void beat();
+  const id = window.setInterval(() => void beat(), everyMs);
   const onVisible = () => {
-    if (document.visibilityState === 'visible') beat();
+    if (document.visibilityState === 'visible') void beat();
   };
   document.addEventListener('visibilitychange', onVisible);
   return () => {

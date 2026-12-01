@@ -239,6 +239,7 @@ export default function HomePage() {
             Alert demo
           </a>
         </nav>
+        <p className="text-xs text-ash/60">Build {__BUILD_ID__}</p>
       </div>
     </main>
   );
