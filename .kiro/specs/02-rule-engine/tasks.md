@@ -5,12 +5,12 @@
   - [x] 1.2 Unit tests for valid/invalid rules + property test 8
   - _Requirements: 1_
 
-- [ ] 2. Engine
-  - [ ] 2.1 `initialEngineState`, out-of-order guard, machine run tracking
-  - [ ] 2.2 `sound_heard` + `sound_count` (sessions, reset) + property tests 2, 3
-  - [ ] 2.3 `running_too_long` on events and ticks + property test 4
-  - [ ] 2.4 `stopped_early` + `cycle_done` + property test 5
-  - [ ] 2.5 Property tests 1, 6, 7
+- [x] 2. Engine
+  - [x] 2.1 `initialEngineState`, out-of-order guard, machine run tracking
+  - [x] 2.2 `sound_heard` + `sound_count` (sessions, reset) + property tests 2, 3
+  - [x] 2.3 `running_too_long` on events and ticks + property test 4
+  - [x] 2.4 `stopped_early` + `cycle_done` + property test 5
+  - [x] 2.5 Property tests 1, 6, 7
   - _Requirements: 2, 3_
 
 - [ ] 3. Language
