@@ -296,7 +296,7 @@ export default function SpikePage() {
     const step = teachStepRef.current
     if (step.kind === "countdown") {
       if (now < step.endMs) {
-        // Still within window � accumulate candidate embeddings
+        // Still within window: accumulate candidate embeddings
         const updated: TeachStep = {
           ...step,
           candidates: [...step.candidates, new Float32Array(embedding)],
@@ -478,7 +478,7 @@ export default function SpikePage() {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       })
-      // Request 16 kHz directly � browser may honour this or not
+      // Request 16 kHz directly; browser may honour this or not
       const ctx     = new AudioContext({ sampleRate: 16000 })
       const source  = ctx.createMediaStreamSource(stream)
       const analyser = ctx.createAnalyser(); analyser.fftSize = 2048
@@ -568,7 +568,7 @@ export default function SpikePage() {
       {/* YAMNet load progress */}
       {loadState === "loading" && (
         <div className="mb-6 max-w-sm">
-          <p className="text-sm text-gray-400 mb-1">Loading YAMNet� {loadProgress !== null ? `${loadProgress}%` : ""}</p>
+          <p className="text-sm text-gray-400 mb-1">Loading YAMNet… {loadProgress !== null ? `${loadProgress}%` : ""}</p>
           <div className="w-full h-2 bg-gray-800 rounded overflow-hidden">
             {loadProgress !== null
               ? <div className="h-full bg-indigo-500 transition-all duration-200" style={{ width: `${loadProgress}%` }} />
@@ -585,7 +585,7 @@ export default function SpikePage() {
 
       {loadState === "ready" && (
         <p className="mb-6 text-sm text-green-400">
-          ? YAMNet ready{activeBackend ? <span className="ml-2 text-xs text-gray-400 font-mono">� {activeBackend}</span> : null}
+          ✓ YAMNet ready{activeBackend ? <span className="ml-2 text-xs text-gray-400 font-mono">· {activeBackend}</span> : null}
         </p>
       )}
 
@@ -594,7 +594,7 @@ export default function SpikePage() {
         {listenState !== "listening" ? (
           <button onClick={startListening} disabled={loadState !== "ready"}
             className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed rounded font-medium transition-colors">
-            {loadState === "loading" ? "Loading model�" : "Start listening"}
+            {loadState === "loading" ? "Loading model…" : "Start listening"}
           </button>
         ) : (
           <button onClick={stopListening} className="px-4 py-2 bg-red-600 hover:bg-red-500 rounded font-medium transition-colors">
@@ -619,10 +619,10 @@ export default function SpikePage() {
 
       {/* Background collection status */}
       {isListening && !bgCollected && (
-        <p className="mb-4 text-xs text-gray-400 animate-pulse">? Learning background� ({BG_COLLECT_MS / 1000} s)</p>
+        <p className="mb-4 text-xs text-gray-400 animate-pulse">● Learning background… ({BG_COLLECT_MS / 1000} s)</p>
       )}
       {isListening && bgCollected && (
-        <p className="mb-4 text-xs text-green-500">? Background learned</p>
+        <p className="mb-4 text-xs text-green-500">✓ Background learned</p>
       )}
 
       {/* Inference error banner */}
@@ -644,7 +644,7 @@ export default function SpikePage() {
         <button onClick={acquireWakeLock}
           className="mb-6 w-full max-w-sm flex items-center gap-2 px-4 py-3 bg-yellow-600/80 hover:bg-yellow-500/80 border border-yellow-400 rounded text-sm font-medium text-yellow-100 transition-colors"
           aria-live="assertive">
-          ?? Screen lock released � the screen may turn off. Tap to re-acquire.
+          ⚠ Screen lock released: the screen may turn off. Tap to re-acquire.
         </button>
       )}
 
@@ -656,26 +656,26 @@ export default function SpikePage() {
             ? <button onClick={startMotion} className="px-4 py-2 bg-violet-600 hover:bg-violet-500 rounded font-medium transition-colors">Start motion</button>
             : <button onClick={stopMotion}  className="px-4 py-2 bg-red-600 hover:bg-red-500 rounded font-medium transition-colors">Stop motion</button>}
         </div>
-        {motionState === "unsupported" && <p className="text-sm text-yellow-400">? devicemotion is not supported in this browser.</p>}
-        {motionState === "denied"      && <p className="text-sm text-red-400">? Motion permission denied. Grant permission in iOS Settings and reload.</p>}
+        {motionState === "unsupported" && <p className="text-sm text-yellow-400">⚠ devicemotion is not supported in this browser.</p>}
+        {motionState === "denied"      && <p className="text-sm text-red-400">✕ Motion permission denied. Grant permission in iOS Settings and reload.</p>}
         {motionState === "active" && (
           <div className="space-y-4 max-w-sm">
-            <p className="text-sm font-mono text-violet-300">Motion: {motionHz !== null ? <span className="font-semibold">{motionHz.toFixed(1)} Hz</span> : <span className="text-gray-500">measuring�</span>}</p>
-            <p className="text-sm font-mono text-violet-300">RMS: {liveRms !== null ? <span className="font-semibold">{liveRms.toFixed(4)}</span> : <span className="text-gray-500">waiting�</span>}</p>
+            <p className="text-sm font-mono text-violet-300">Motion: {motionHz !== null ? <span className="font-semibold">{motionHz.toFixed(1)} Hz</span> : <span className="text-gray-500">measuring…</span>}</p>
+            <p className="text-sm font-mono text-violet-300">RMS: {liveRms !== null ? <span className="font-semibold">{liveRms.toFixed(4)}</span> : <span className="text-gray-500">waiting…</span>}</p>
             <div className="p-3 bg-gray-800 rounded border border-violet-800">
               <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Calibration</p>
               {calibration.onThreshold !== null && calibration.offThreshold !== null
-                ? <p className="text-xs font-mono text-green-400 mb-2">? Calibrated � idle: {calibration.idle.meanRms?.toFixed(4)} � running: {calibration.running.meanRms?.toFixed(4)} � on={calibration.onThreshold.toFixed(4)} � off&lt;{calibration.offThreshold.toFixed(4)}</p>
+                ? <p className="text-xs font-mono text-green-400 mb-2">✓ Calibrated · idle: {calibration.idle.meanRms?.toFixed(4)} · running: {calibration.running.meanRms?.toFixed(4)} · on={calibration.onThreshold.toFixed(4)} · off&lt;{calibration.offThreshold.toFixed(4)}</p>
                 : <p className="text-xs text-gray-500 mb-2">Not calibrated yet</p>}
               <div className="flex gap-2 flex-wrap">
                 <button onClick={startCalibrateIdle} disabled={calibration.idle.phase === "recording"}
                   className="px-3 py-1.5 bg-gray-600 hover:bg-gray-500 disabled:opacity-40 disabled:cursor-not-allowed rounded text-xs font-medium transition-colors">
-                  {calibration.idle.phase === "recording" ? `Recording idle� ${Math.min(Math.round((calibration.idle.rmsValues.length / (CALIB_DURATION_MS / RMS_INTERVAL_MS)) * 100), 100)}%`
+                  {calibration.idle.phase === "recording" ? `Recording idle… ${Math.min(Math.round((calibration.idle.rmsValues.length / (CALIB_DURATION_MS / RMS_INTERVAL_MS)) * 100), 100)}%`
                     : calibration.idle.phase === "done" ? `? Idle done (${calibration.idle.meanRms?.toFixed(4)})` : "Calibrate idle (10 s)"}
                 </button>
                 <button onClick={startCalibrateRunning} disabled={calibration.running.phase === "recording"}
                   className="px-3 py-1.5 bg-gray-600 hover:bg-gray-500 disabled:opacity-40 disabled:cursor-not-allowed rounded text-xs font-medium transition-colors">
-                  {calibration.running.phase === "recording" ? `Recording running� ${Math.min(Math.round((calibration.running.rmsValues.length / (CALIB_DURATION_MS / RMS_INTERVAL_MS)) * 100), 100)}%`
+                  {calibration.running.phase === "recording" ? `Recording running… ${Math.min(Math.round((calibration.running.rmsValues.length / (CALIB_DURATION_MS / RMS_INTERVAL_MS)) * 100), 100)}%`
                     : calibration.running.phase === "done" ? `? Running done (${calibration.running.meanRms?.toFixed(4)})` : "Calibrate running (10 s)"}
                 </button>
               </div>
@@ -729,14 +729,14 @@ export default function SpikePage() {
             <div className="space-y-3">
               <p className="text-sm text-gray-300">Sound: <span className="font-semibold text-white">{teachStep.name}</span></p>
               <p className="text-sm text-emerald-400 font-semibold animate-pulse">
-                ? Recording� {Math.max(0, Math.ceil((teachStep.endMs - Date.now()) / 1000))} s
+                ● Recording… {Math.max(0, Math.ceil((teachStep.endMs - Date.now()) / 1000))} s
               </p>
               <p className="text-xs text-gray-500">Make the sound now! Best-energy frame will be kept.</p>
             </div>
           )}
           {teachStep.kind === "done" && (
             <div className="space-y-3">
-              <p className="text-sm text-green-400 font-medium">? Sample 3/3 � Done! Prototype saved.</p>
+              <p className="text-sm text-green-400 font-medium">✓ Sample 3/3 done. Prototype saved.</p>
               <button onClick={resetTeach} className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-600 rounded text-sm font-medium transition-colors">Teach another</button>
             </div>
           )}
@@ -796,7 +796,7 @@ export default function SpikePage() {
       {/* Level meter + frame counter */}
       {isListening && (
         <div className="max-w-sm">
-          <p className="text-sm text-gray-400 mb-1">Level � {levelPct}%</p>
+          <p className="text-sm text-gray-400 mb-1">Level: {levelPct}%</p>
           <div className="w-full h-5 bg-gray-800 rounded overflow-hidden">
             <div className="h-full bg-indigo-500 transition-none" style={{ width: `${levelPct}%` }} />
           </div>
@@ -834,7 +834,7 @@ export default function SpikePage() {
               </ul>
             </div>
           )}
-          <p className="mt-4 text-xs text-gray-500">Audio is processed on-device only � no samples are stored or sent anywhere.</p>
+          <p className="mt-4 text-xs text-gray-500">Audio is processed on-device only. No samples are stored or sent anywhere.</p>
           <button onClick={exportResults} className="mt-4 px-4 py-2 bg-sky-700 hover:bg-sky-600 rounded font-medium text-sm transition-colors">Export results</button>
         </div>
       )}

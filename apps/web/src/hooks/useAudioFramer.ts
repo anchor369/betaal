@@ -3,7 +3,7 @@
  *
  * Connects to an existing AudioContext + MediaStreamSource and:
  *   1. Loads the PcmCaptureProcessor AudioWorklet
- *   2. Connects worklet ? GainNode(0) ? destination so Chrome always runs the worklet
+ *   2. Connects worklet -> GainNode(0) -> destination so Chrome always runs the worklet
  *   3. If ctx.sampleRate === 16000, uses raw samples directly (no resampling)
  *      Otherwise applies a synchronous stateful linear resampler between chunks
  *   4. Accumulates 16 kHz samples into a ring buffer and emits 15600-sample frames
@@ -14,8 +14,8 @@ import { useRef, useCallback } from "react"
 import { resampleLinear } from "@betaal/core"
 
 const TARGET_SR  = 16_000
-const FRAME_SIZE = 15_600  // 16000 � 0.975 s
-const HOP_SIZE   =  8_000  // 16000 � 0.5 s
+const FRAME_SIZE = 15_600  // 16000 × 0.975 s
+const HOP_SIZE   =  8_000  // 16000 × 0.5 s
 const WORKLET_URL = "/pcm-capture-processor.js"
 
 export type OnFrameCallback = (frame: Float32Array) => void
@@ -31,7 +31,7 @@ export function useAudioFramer(onFrame: OnFrameCallback): AudioFramerHandle {
   const ringRef         = useRef<Float32Array>(new Float32Array(FRAME_SIZE + HOP_SIZE))
   const writeRef        = useRef(0)
 
-  // Resampler state � persists across chunks
+  // Resampler state: persists across chunks
   const nativeSRRef   = useRef(TARGET_SR)
   const fracOffsetRef = useRef(0)  // how many native samples are "owed" into the next chunk [0, ratio)
   const prevTailRef   = useRef(0)
@@ -78,7 +78,7 @@ export function useAudioFramer(onFrame: OnFrameCallback): AudioFramerHandle {
     const workletNode = new AudioWorkletNode(ctx, "pcm-capture-processor")
     workletNodeRef.current = workletNode
 
-    // Silent gain node � keeps Chrome from suspending the worklet when
+    // Silent gain node: keeps Chrome from suspending the worklet when
     // there is no audible output on the graph
     const silentGain = ctx.createGain()
     silentGain.gain.value = 0
