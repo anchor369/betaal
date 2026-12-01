@@ -1,0 +1,110 @@
+import { useEffect, useState } from 'react';
+import type { AlertSeverity } from '@betaal/core';
+import { useAlerts } from './AlertProvider';
+
+const LABEL: Record<AlertSeverity, string> = {
+  critical: 'URGENT',
+  warning: 'CHECK THIS',
+  info: 'HEADS UP',
+  success: 'DONE',
+};
+
+const BG: Record<AlertSeverity, string> = {
+  critical: 'bg-sindoor',
+  warning: 'bg-diya',
+  info: 'bg-jade',
+  success: 'bg-jade',
+};
+
+function timeAgo(createdAt: number, now: number): string {
+  const s = Math.max(0, Math.round((now - createdAt) / 1000));
+  if (s < 45) return 'just now';
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  return `${Math.round(m / 60)} h ago`;
+}
+
+function Icon({ severity }: { severity: AlertSeverity }) {
+  const common = { width: 120, height: 120, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
+  if (severity === 'success') {
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="12" r="10" />
+        <path d="m7.5 12.5 3 3 6-6.5" />
+      </svg>
+    );
+  }
+  if (severity === 'warning') {
+    return (
+      <svg {...common}>
+        <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+        <path d="M12 9v4M12 17h.01" />
+      </svg>
+    );
+  }
+  if (severity === 'critical') {
+    return (
+      <svg {...common}>
+        <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+        <path d="M10.3 21a1.9 1.9 0 0 0 3.4 0M2 4l2 1.5M22 4l-2 1.5" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...common}>
+      <path d="M12 2a7 7 0 0 0-7 7v11l2.5-2 2.5 2 2-2 2 2 2.5-2 2.5 2V9a7 7 0 0 0-7-7Z" />
+      <path d="M9.5 10h.01M14.5 10h.01" />
+    </svg>
+  );
+}
+
+/**
+ * Full-screen alert. Works without sound: colour + icon + word + sentence.
+ * Critical alerts flash, unless the user prefers reduced motion (then a thick static border).
+ */
+export function AlertTakeover() {
+  const { current, waiting, acknowledge } = useAlerts();
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!current) return;
+    const id = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, [current]);
+
+  if (!current) return null;
+  const { severity } = current;
+  const flashing = severity === 'critical';
+
+  return (
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="betaal-alert-text"
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-between p-6 text-night ${BG[severity]} ${flashing ? 'betaal-flash' : ''}`}
+    >
+      <div className="flex w-full items-center justify-between text-lg font-bold tracking-wide">
+        <span>{LABEL[severity]}</span>
+        {waiting > 0 && <span>+{waiting} more</span>}
+      </div>
+
+      <div className="flex flex-col items-center gap-6 text-center">
+        <Icon severity={severity} />
+        {current.subject && <p className="text-2xl font-bold uppercase">{current.subject}</p>}
+        <p id="betaal-alert-text" aria-live="assertive" className="font-heading text-4xl font-bold leading-tight sm:text-5xl">
+          {current.message}
+        </p>
+        <p className="text-lg">{timeAgo(current.createdAt, now)}</p>
+      </div>
+
+      <button
+        type="button"
+        autoFocus
+        onClick={() => acknowledge(current.id)}
+        className="h-20 w-full max-w-md rounded-2xl bg-night text-3xl font-bold text-mist shadow-lg focus:outline-none focus:ring-4 focus:ring-night/40"
+      >
+        Got it
+      </button>
+    </div>
+  );
+}

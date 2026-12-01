@@ -196,8 +196,11 @@ describe('debounce – property test 3 (debounce independence)', () => {
 
           // Interleave processing: advance A through all its frames,
           // keep a snapshot of B before and after each A step
-          const allFrames = framesA.map((f) => ({ ...f, which: 'A' as const }))
-            .concat(framesB.map((f) => ({ ...f, which: 'B' as const })))
+          type Tagged = (typeof framesA)[number] & { which: 'A' | 'B' };
+          const allFrames: Tagged[] = [
+            ...framesA.map((f): Tagged => ({ ...f, which: 'A' })),
+            ...framesB.map((f): Tagged => ({ ...f, which: 'B' })),
+          ]
             .sort((x, y) => x.now - y.now);
 
           for (const frame of allFrames) {
