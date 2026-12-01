@@ -56,29 +56,12 @@ Fast-check shrank to the minimal two-frame sequence; both frames are below thres
 
 **Files changed:** `packages/core/src/rules/engine.ts`, `packages/core/src/rules/engine.test.ts`
 
----
+## 2026-12-01 — property test 5 failed on some seeds (E7, test bug, not engine)
 
-## 2025-01-27 — describe: sound/machine name containing `{` or `}` corrupts template output
+**How found:** fast-check, intermittently. Counterexample `[expected=6, tolerance=49.999725…, minRun=1, duration=3]`.
 
-**Property:** `Property: no placeholders survive > alertMessage: no placeholders, non-empty, for all kinds and languages`
+**Root cause:** the test ended the run at `start + duration + 1 ms` but computed the expected result from `duration`. Threshold = 6 × (1 − 0.49999725) min ≈ 180 000.99 ms, which sits inside that extra 1 ms, so the engine (correctly) saw 180 001 ms ≥ threshold and didn't fire.
 
-**Counterexample (shrunk after 194 tests, 4 shrinks):**
-```
-rule   = { kind: "sound_heard", soundId: "J", ... }
-names  = { "J": "{ " }   // name value contains a literal `{`
-lang   = "en"
-```
+**Fix:** the test ends the run exactly at `start + duration`. No engine change.
 
-**What failed:**
-`fill("{name} was heard.", { name: "{ " })` → `"{ was heard."`.
-The property asserts the output must not contain `{` or `}`, so this fails.
-
-**Root cause:** `fill` does one pass of `replaceAll` per key. If a resolved name itself contains `{` or `}`, those characters survive into the final string verbatim. The preceding `??` → `Object.hasOwn` refactor was correct but did not protect against this input class.
-
-**Fix (`packages/core/src/rules/describe.ts`):**
-Added `sanitizeName(raw)` which strips `{` and `}` from any resolved sound or machine name before it enters `fill`. Both `soundName` and `machineName` now call it. Valid real-world names (cooker, ಅಡಿಗೆ, washing machine) are unaffected.
-
-**Now guarded by:** property test `alertMessage: no placeholders, non-empty, for all kinds and languages` (fast-check seed −1816841680).
-
-**Files changed:** `packages/core/src/rules/describe.ts`
-
+**Files changed:** `packages/core/src/rules/engine.test.ts`

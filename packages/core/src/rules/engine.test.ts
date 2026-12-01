@@ -583,8 +583,11 @@ describe("Property test 5: stopped_early fires iff d < expected×(1−tol); cycl
         fc.integer({ min: 0, max: 1200 }),   // run duration in minutes
         (expectedMinutes, tolerancePercent, minRunMinutes, runDurationMinutes) => {
           const runStartTs = 1_000_000
+          // Expected values must use the exact run length the engine sees.
+          // (An earlier version ended the run 1 ms late, which failed whenever a
+          // fractional tolerance put the threshold inside that 1 ms — see E7.)
           const durationMs = runDurationMinutes * 60_000
-          const idleTs = runStartTs + durationMs + 1
+          const idleTs = runStartTs + durationMs
 
           const seRule = RuleSchema.parse({
             id: "r-se", name: "SE", enabled: true, severity: "warning",
