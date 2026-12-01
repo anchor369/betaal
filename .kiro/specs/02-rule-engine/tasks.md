@@ -1,7 +1,7 @@
 # Tasks: 02 Rule engine
 
 - [ ] 1. Schema
-  - [ ] 1.1 Add zod to packages/core; `schema.ts` with RuleSchema (5 kinds), DetectorEventSchema, AlertSchema
+  - [-] 1.1 Add zod to packages/core; `schema.ts` with RuleSchema (5 kinds), DetectorEventSchema, AlertSchema
   - [ ] 1.2 Unit tests for valid/invalid rules + property test 8
   - _Requirements: 1_
 
