@@ -107,7 +107,7 @@ Assumptions and notes:
 - Duplicates of a cluster-opening detection emit no second event (step 1b). The caller's event-id dedupe handles everything else: a re-delivered detection that had joined a cluster has no cluster of its own and is not caught by step 1b.
 - Cluster ids in the state are pairwise unique, assuming `soundId` and `deviceId` contain no ":" (true for UUIDs).
 - `fuse` never mutates its input; clusters are copied on change.
-- **Why P4 needs conditions.** Chains of detections that are each within the window of the next can merge or split depending on arrival order, because the first arrival is the anchor. Example with distinct devices at `ts` 0, 3000, 6000: arrival order 0, 3000, 6000 gives two clusters (6000 is 6000 from the anchor 0). Arrival order 3000, 0, 6000 gives one cluster (both are within 3000 of the anchor 3000). So P4 is only claimed for groups whose span is at most `FUSE_WINDOW_MS` and whose nearest members of different groups are more than `FUSE_WINDOW_MS` apart.
+- **Why P4 needs conditions.** Chains of detections that are each within the window of the next can merge or split depending on arrival order, because the first arrival is the anchor. Example with distinct devices at `ts` 0, 3000, 6000: arrival order 0, 3000, 6000 gives two clusters (6000 is 6000 from the anchor 0). Arrival order 3000, 0, 6000 gives one cluster (both are within 3000 of the anchor 3000). So P4 is only claimed for groups whose span is at most `FUSE_WINDOW_MS` and whose nearest members of different groups are more than `FUSE_WINDOW_MS` apart, and, for arrival order, only under bounded lateness or a total span of at most `FUSE_PRUNE_MS` (pruning relative to the newest `ts` can drop an early cluster).
 
 ### brain.ts
 ```ts
@@ -215,7 +215,7 @@ For any detection sequence, the number of events is at most the number of detect
 **Validates: Requirements 1.5, 1.6, 1.17, 1.20, 1.21**
 
 ### Property 4: Separated groups are counted independently of arrival order (P4)
-For any set of groups of detections of one sound, where each group has distinct devices and a `ts` span of at most `FUSE_WINDOW_MS`, and where the nearest members of different groups are more than `FUSE_WINDOW_MS` apart, any arrival order yields exactly one event per group.
+For any set of groups of detections of one sound, where each group has distinct devices and a `ts` span of at most `FUSE_WINDOW_MS`, and where the nearest members of different groups are more than `FUSE_WINDOW_MS` apart, the result is exactly one event per group, provided each detection arrives at most `FUSE_WINDOW_MS` late relative to the newest `ts` seen (bounded lateness, the assumption stated in the fuse notes). Arbitrary full shuffles are only claimed when the total `ts` span is at most `FUSE_PRUNE_MS` (at most 2 groups), because pruning relative to the newest `ts` can drop an early group's cluster when a much later group arrives first; with 3 or more groups an unbounded shuffle can yield extra events, and a unit test documents a concrete counterexample.
 
 **Validates: Requirements 1.2, 1.4, 1.9, 1.18**
 
@@ -382,7 +382,7 @@ Generators:
 - Fusion tests (`fuse.test.ts`, `failover.test.ts`) generate `soundId` and `deviceId` WITHOUT ":" and keep `"constructor"`, `"__proto__"` and `"toString"` in the pool.
 - The `alertId` tests keep separator-heavy strings (`|`, `:`, `,`, `"`, `\` and unicode), because `alertId` hashes `JSON.stringify([ruleId, triggerKey])`, which is unambiguous.
 - Detection `ts` values are integers; shuffles use `fc.shuffledSubarray` or an index permutation.
-- Group generators for Property 4 build groups from a base `ts`, offsets within the span, and gaps above the window between groups.
+- Group generators for Property 4 build groups from a base `ts`, offsets within the span, and gaps above the window between groups. Arrival orders are of two kinds: full shuffles for at most 2 groups with total span <= `FUSE_PRUNE_MS`, and a bounded-lateness order (sort by `ts` plus a jitter in [0, `FUSE_WINDOW_MS` / 2]) for any number of groups.
 - `failover.test.ts` builds rules with `RuleSchema.parse` and runs `step` and `initialEngineState` from `../rules/engine` (read-only use).
 
 Unit tests (examples and edges):

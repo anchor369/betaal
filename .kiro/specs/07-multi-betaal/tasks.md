@@ -21,10 +21,10 @@ This plan builds the pure core of Multi-Betaal in `packages/core/src/home/`: fus
   - [x] 1.3 Add property tests in `packages/core/src/home/fuse.test.ts` for Properties 1 to 5 (one event per multi-device sound, single device never merged, events never exceed detections with duplicates and unique ids, separated groups independent of arrival order, bestDevice and heardBy).
   - [x] 1.4 Add property tests in `packages/core/src/home/fuse.test.ts` for Properties 6 and 7 (state JSON round-trip and purity, pruning bound).
   - _Requirements: 1.2 to 1.18, 1.20, 1.21_
-- [ ] 2. Brain election (`packages/core/src/home/brain.ts`)
-  - [ ] 2.1 Create `packages/core/src/home/brain.ts` with `BrainCandidate`, `BRAIN_ONLINE_MS` and `electBrain`.
-  - [ ] 2.2 Write unit tests in `packages/core/src/home/brain.test.ts` for tie-break by smallest id, empty and all-offline list returning null, future `lastSeen` counting as online, dashboards ignored, and input not mutated.
-  - [ ] 2.3 Add property tests in `packages/core/src/home/brain.test.ts` for Properties 8 to 11 (online sensor or null, order independence, offline devices and dashboards never change the result, no online sensor precedes the winner).
+- [x] 2. Brain election (`packages/core/src/home/brain.ts`)
+  - [x] 2.1 Create `packages/core/src/home/brain.ts` with `BrainCandidate`, `BRAIN_ONLINE_MS` and `electBrain`.
+  - [x] 2.2 Write unit tests in `packages/core/src/home/brain.test.ts` for tie-break by smallest id, empty and all-offline list returning null, future `lastSeen` counting as online, dashboards ignored, and input not mutated.
+  - [x] 2.3 Add property tests in `packages/core/src/home/brain.test.ts` for Properties 8 to 11 (online sensor or null, order independence, offline devices and dashboards never change the result, no online sensor precedes the winner).
   - _Requirements: 3.1 to 3.8_
 - [ ] 3. Deterministic alert ids (`packages/core/src/home/alertId.ts`)
   - [ ] 3.1 Create `packages/core/src/home/alertId.ts` with `alertId` (128-bit hash of `JSON.stringify([ruleId, triggerKey])`, UUID shape with version 8 and variant 10xx) and `machineTriggerKey`.

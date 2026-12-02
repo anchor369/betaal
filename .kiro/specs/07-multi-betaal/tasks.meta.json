@@ -40,6 +40,39 @@
         "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
         "timestamp": 1796241957014
       }
+    ],
+    "2.1 Create `packages/core/src/home/brain.ts` with `BrainCandidate`, `BRAIN_ONLINE_MS` and `electBrain`.": [
+      {
+        "executionId": "8703e209-f9e1-49e2-9d4f-22d46c08029e",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796242456697
+      },
+      {
+        "executionId": "8703e209-f9e1-49e2-9d4f-22d46c08029e",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796242776594
+      }
+    ],
+    "2.2 Write unit tests in `packages/core/src/home/brain.test.ts` for tie-break by smallest id, empty and all-offline list returning null, future `lastSeen` counting as online, dashboards ignored, and input not mutated.": [
+      {
+        "executionId": "8703e209-f9e1-49e2-9d4f-22d46c08029e",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796242777896
+      }
+    ],
+    "2.3 Add property tests in `packages/core/src/home/brain.test.ts` for Properties 8 to 11 (online sensor or null, order independence, offline devices and dashboards never change the result, no online sensor precedes the winner).": [
+      {
+        "executionId": "8703e209-f9e1-49e2-9d4f-22d46c08029e",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796242778325
+      }
+    ],
+    "2. Brain election (`packages/core/src/home/brain.ts`)": [
+      {
+        "executionId": "8703e209-f9e1-49e2-9d4f-22d46c08029e",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796242778474
+      }
     ]
   }
 }
