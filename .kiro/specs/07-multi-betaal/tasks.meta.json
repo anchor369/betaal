@@ -191,6 +191,32 @@
         "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
         "timestamp": 1796244598290
       }
+    ],
+    "7.1 Create `packages/core/src/home/index.ts` with explicit named exports (types too), append `export * from './home/index'` to `packages/core/src/index.ts` (change nothing else there), and add a small test in `packages/core/src/home/index.test.ts` that `compareCards`, `fuse`, `electBrain`, `alertId`, `enqueueAlert` and `toEngineInput` are exported from the package index.": [
+      {
+        "executionId": "5f736c6f-28c7-4036-949e-7b5a45b1bf3c",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796244752441
+      },
+      {
+        "executionId": "5f736c6f-28c7-4036-949e-7b5a45b1bf3c",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796245009406
+      }
+    ],
+    "7.2 Run `npm test --workspace packages/core` and `npm run typecheck --workspace packages/core`, fix failures, and make sure every real bug found by a property is logged in `docs/pbt-findings.md`.": [
+      {
+        "executionId": "5f736c6f-28c7-4036-949e-7b5a45b1bf3c",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796245009730
+      }
+    ],
+    "7. Export and verify": [
+      {
+        "executionId": "5f736c6f-28c7-4036-949e-7b5a45b1bf3c",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796245009837
+      }
     ]
   }
 }

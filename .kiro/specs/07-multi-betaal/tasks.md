@@ -44,9 +44,9 @@ This plan builds the pure core of Multi-Betaal in `packages/core/src/home/`: fus
 - [x] 6. Failover state
   - [x] 6.1 Write `packages/core/src/home/failover.test.ts` with Property 19 (JSON round-trip of `{ engine, fusion }` for engine states reachable by `step()` over rules built with `RuleSchema.parse`, and the same results after restore).
   - _Requirements: 1.12, 1.19_
-- [ ] 7. Export and verify
-  - [ ] 7.1 Create `packages/core/src/home/index.ts` with explicit named exports (types too), append `export * from './home/index'` to `packages/core/src/index.ts` (change nothing else there), and add a small test in `packages/core/src/home/index.test.ts` that `compareCards`, `fuse`, `electBrain`, `alertId`, `enqueueAlert` and `toEngineInput` are exported from the package index.
-  - [ ] 7.2 Run `npm test --workspace packages/core` and `npm run typecheck --workspace packages/core`, fix failures, and make sure every real bug found by a property is logged in `docs/pbt-findings.md`.
+- [x] 7. Export and verify
+  - [x] 7.1 Create `packages/core/src/home/index.ts` with explicit named exports (types too), append `export * from './home/index'` to `packages/core/src/index.ts` (change nothing else there), and add a small test in `packages/core/src/home/index.test.ts` that `compareCards`, `fuse`, `electBrain`, `alertId`, `enqueueAlert` and `toEngineInput` are exported from the package index.
+  - [x] 7.2 Run `npm test --workspace packages/core` and `npm run typecheck --workspace packages/core`, fix failures, and make sure every real bug found by a property is logged in `docs/pbt-findings.md`.
   - _Requirements: 7.2_
 
 ## Task Dependency Graph
