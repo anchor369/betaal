@@ -12,7 +12,7 @@ const isSoundKind = (k: RuleKind) => k === 'sound_heard' || k === 'sound_count';
 const DEFAULT_SEV: Record<RuleKind, Severity> = {
   sound_heard: 'info',
   sound_count: 'warning',
-  running_too_long: 'warning',
+  running_too_long: 'critical', // same default as the spoken composer (finalizeCompiled)
   stopped_early: 'critical',
   cycle_done: 'info',
 };

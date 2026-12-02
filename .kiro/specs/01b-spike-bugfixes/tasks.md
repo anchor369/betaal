@@ -8,6 +8,9 @@ Status as of the last code audit: core modules, their tests, the `useAudioFramer
 
 ## Tasks
 
+
+> **Superseded (2026-12-02):** the remaining `SpikePage.tsx` UI tasks (groups 2–4) were not built on the `/spike` test page. Their behaviour shipped in the production sensor screen instead (spec 03): sounds keyed by id, teach picks the loudest frame (`frameRms`), rename/delete with confirm, per-sound sensitivity, background learning with an on-screen notice, live match bars and a speed/diagnostics line. All core fixes from group 1 are in use there. Bugs are logged in `docs/pbt-findings.md` (task 6.3 asked for `docs/bugs-found.md`; one log is kept instead).
+
 - [x] 1. Pure core changes (`packages/core/src/detect/`)
   - [x] 1.1 `resample.ts` exports `resampleLinear(chunk, ratio, frac, prevTail = 0): { out, frac, tail }` with the phase-carry fix `frac = frac + outLen * ratio - chunk.length`
     - _Bugs: 8_
@@ -37,7 +40,7 @@ Status as of the last code audit: core modules, their tests, the `useAudioFramer
   - [x] 1.11 `detect/index.ts` re-exports `resampleLinear`, `frameRms`, `defaultThreshold`, `debounceStep`, `evaluate`
     - _Bugs: 3, 4, 5, 7, 8_
 
-- [ ] 2. Sound identity and storage (`apps/web/src/pages/SpikePage.tsx`)
+- [ ] 2. Sound identity and storage _(superseded by spec 03)_ (`apps/web/src/pages/SpikePage.tsx`)
   - [x] 2.1 `TaughtSound` interface (`id, name, samples, mean, threshold, cooldownMs, createdAt`), `V2_STORAGE_KEY = "betaal.sounds.v2"`, `loadSounds()` reads v2 and otherwise migrates the legacy key `betaal_prototypes` (entries `{label, mean, threshold}`), assigning `crypto.randomUUID()` ids, `samples = [mean]`, `cooldownMs = 3000`, and writes v2. Note: design.md calls the legacy key `betaal.sounds.v1`; the code reads `betaal_prototypes`, which is the real key.
     - _Bugs: 1_
   - [x] 2.2 State keyed by `id` instead of label: `debounceStatesRef`, `detectionCounts`, `metrics`, `liveSims`, `deleteSound(id)`, `updateThreshold(id)`; `useDetector.ts` also keys debounce by `s.id` with `s.cooldownMs`
@@ -53,13 +56,13 @@ Status as of the last code audit: core modules, their tests, the `useAudioFramer
     - Wrap `deleteSound(id)` in `window.confirm`, and make sure deleting also removes that id's debounce state, metrics, counts and live sim
     - _Bugs: 2_
 
-- [ ] 3. Teach and background quality (`apps/web/src/pages/SpikePage.tsx`)
+- [ ] 3. Teach and background quality _(superseded by spec 03)_ (`apps/web/src/pages/SpikePage.tsx`)
   - [ ] 3.1 Change `countdown.candidates` from `Float32Array[]` to `{ embedding: Float32Array; frameRms: number }[]`; import `frameRms` from `@betaal/core`, compute it on the current 15 600-sample frame during the countdown, and pick the candidate with the highest `frameRms` (not embedding energy)
     - _Bugs: 7_
   - [ ] 3.2 Add `bgLearnedAt: number | null` state set when background collection completes and show "Learned at HH:MM:SS" (IST) in the background panel; during collection set `bgContaminated` when any taught sound's `cosine(embedding, mean) >= threshold`, and show "Re-learn background in a quiet moment — a taught sound fired during collection" while true; reset both on re-learn
     - _Bugs: 9_
 
-- [ ] 4. Tuning UI (`apps/web/src/pages/SpikePage.tsx`)
+- [ ] 4. Tuning UI _(superseded by spec 03)_ (`apps/web/src/pages/SpikePage.tsx`)
   - [ ] 4.1 Add a per-sound cooldown slider (1000–10000 ms, step 100, default 3000) that updates `cooldownMs` and calls `saveSounds`. Replace the `shouldFire` call in `handleFrame` with `evaluate(...)` and keep its `{simProto, simBg, reason}` per sound id in state. Render a debug line per card (`sim→sound`, `sim→bg`, `margin`) and a reason chip: `FIRED` (from `debounceStep` reason `fired`), `below threshold`, `blocked by background margin`, `cooldown`, `confirming`. Colour must not be the only cue, so the chip text is always shown
     - _Bugs: 3, 5_
 
