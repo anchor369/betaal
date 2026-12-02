@@ -41,8 +41,8 @@ This plan builds the pure core of Multi-Betaal in `packages/core/src/home/`: fus
   - [x] 5.2 Write unit tests in `packages/core/src/home/order.test.ts` for `MAX_LAG_MS === 10000` and the default parameter, the edge at exactly `maxLagMs` (clamped, not stale), one ms beyond (null), and a clamped event being processed by `step()` while the unclamped one is ignored.
   - [x] 5.3 Add property tests in `packages/core/src/home/order.test.ts` for Properties 20 and 21 (admission rule, pure copy).
   - _Requirements: 4.10, 12.1 to 12.8_
-- [ ] 6. Failover state
-  - [ ] 6.1 Write `packages/core/src/home/failover.test.ts` with Property 19 (JSON round-trip of `{ engine, fusion }` for engine states reachable by `step()` over rules built with `RuleSchema.parse`, and the same results after restore).
+- [x] 6. Failover state
+  - [x] 6.1 Write `packages/core/src/home/failover.test.ts` with Property 19 (JSON round-trip of `{ engine, fusion }` for engine states reachable by `step()` over rules built with `RuleSchema.parse`, and the same results after restore).
   - _Requirements: 1.12, 1.19_
 - [ ] 7. Export and verify
   - [ ] 7.1 Create `packages/core/src/home/index.ts` with explicit named exports (types too), append `export * from './home/index'` to `packages/core/src/index.ts` (change nothing else there), and add a small test in `packages/core/src/home/index.test.ts` that `compareCards`, `fuse`, `electBrain`, `alertId`, `enqueueAlert` and `toEngineInput` are exported from the package index.

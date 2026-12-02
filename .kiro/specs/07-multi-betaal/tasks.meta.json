@@ -172,6 +172,25 @@
         "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
         "timestamp": 1796243883005
       }
+    ],
+    "6.1 Write `packages/core/src/home/failover.test.ts` with Property 19 (JSON round-trip of `{ engine, fusion }` for engine states reachable by `step()` over rules built with `RuleSchema.parse`, and the same results after restore).": [
+      {
+        "executionId": "548edef1-09d9-460a-b8ed-d213fba49cbc",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796244059288
+      },
+      {
+        "executionId": "548edef1-09d9-460a-b8ed-d213fba49cbc",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796244598107
+      }
+    ],
+    "6. Failover state": [
+      {
+        "executionId": "548edef1-09d9-460a-b8ed-d213fba49cbc",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796244598290
+      }
     ]
   }
 }
