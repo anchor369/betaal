@@ -16,12 +16,20 @@ const BG: Record<AlertSeverity, string> = {
   success: 'bg-jade',
 };
 
-function timeAgo(createdAt: number, now: number): string {
-  const s = Math.max(0, Math.round((now - createdAt) / 1000));
+function defaultAgo(s: number): string {
   if (s < 45) return 'just now';
   const m = Math.round(s / 60);
   if (m < 60) return `${m} min ago`;
   return `${Math.round(m / 60)} h ago`;
+}
+
+export interface TakeoverText {
+  /** Word shown at the top for each severity. */
+  labels?: Record<AlertSeverity, string>;
+  gotIt?: string;
+  more?: (n: number) => string;
+  /** Seconds since the alert → "2 min ago". */
+  ago?: (seconds: number) => string;
 }
 
 function Icon({ severity }: { severity: AlertSeverity }) {
@@ -62,7 +70,7 @@ function Icon({ severity }: { severity: AlertSeverity }) {
  * Full-screen alert. Works without sound: colour + icon + word + sentence.
  * Critical alerts flash, unless the user prefers reduced motion (then a thick static border).
  */
-export function AlertTakeover() {
+export function AlertTakeover({ labels = LABEL, gotIt = 'Got it', more = (n) => `+${n} more`, ago = defaultAgo }: TakeoverText = {}) {
   const { current, waiting, acknowledge } = useAlerts();
   const [now, setNow] = useState(() => Date.now());
 
@@ -84,8 +92,8 @@ export function AlertTakeover() {
       className={`fixed inset-0 z-50 flex flex-col items-center justify-between p-6 text-night ${BG[severity]} ${flashing ? 'betaal-flash' : ''}`}
     >
       <div className="flex w-full items-center justify-between text-lg font-bold tracking-wide">
-        <span>{LABEL[severity]}</span>
-        {waiting > 0 && <span>+{waiting} more</span>}
+        <span>{labels[severity]}</span>
+        {waiting > 0 && <span>{more(waiting)}</span>}
       </div>
 
       <div className="flex flex-col items-center gap-6 text-center">
@@ -94,7 +102,7 @@ export function AlertTakeover() {
         <p id="betaal-alert-text" aria-live="assertive" className="font-heading text-4xl font-bold leading-tight sm:text-5xl">
           {current.message}
         </p>
-        <p className="text-lg">{timeAgo(current.createdAt, now)}</p>
+        <p className="text-lg">{ago(Math.max(0, Math.round((now - current.createdAt) / 1000)))}</p>
       </div>
 
       <button
@@ -103,7 +111,7 @@ export function AlertTakeover() {
         onClick={() => acknowledge(current.id)}
         className="h-20 w-full max-w-md rounded-2xl bg-night text-3xl font-bold text-mist shadow-lg focus:outline-none focus:ring-4 focus:ring-night/40"
       >
-        Got it
+        {gotIt}
       </button>
     </div>
   );

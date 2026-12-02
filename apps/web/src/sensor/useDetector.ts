@@ -1,0 +1,355 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  cosine,
+  debounceStep,
+  frameRms,
+  hysteresisStep,
+  initialDebounceState,
+  initialHysteresisState,
+  makePrototype,
+  shouldFire,
+  windowRms,
+  type AccelSample,
+  type DebounceState,
+  type HysteresisConfig,
+  type HysteresisState,
+} from '@betaal/core';
+import { useAudioFramer } from '../hooks/useAudioFramer';
+import { useYamnet } from '../hooks/useYamnet';
+
+/**
+ * The sensor's ears and sense of touch. Wraps the spike pipeline (spec 01/01b):
+ *  - microphone → 16 kHz frames → YAMNet embedding → cosine vs taught sounds,
+ *    gated by a background check and debounced → `sound` events
+ *  - accelerometer → windowed RMS → hysteresis per calibrated machine → `machine_state` events
+ * Raw audio never leaves this hook: only ids, confidences and timestamps come out.
+ */
+
+export interface DetectorSound {
+  id: string;
+  name: string;
+  mean: number[];
+  threshold: number;
+  cooldownMs: number;
+}
+
+export interface DetectorMachine {
+  id: string;
+  name: string;
+  on: number;
+  off: number;
+}
+
+export type DetectorOutput =
+  | { kind: 'sound'; soundId: string; confidence: number; ts: number }
+  | { kind: 'machine_state'; machineId: string; state: 'RUNNING' | 'IDLE'; ts: number };
+
+export type MotionStatus = 'off' | 'on' | 'denied' | 'unsupported';
+export type DetectorStatus = 'idle' | 'starting' | 'listening' | 'error';
+
+const BG_COLLECT_MS = 5_000;
+const TEACH_WINDOW_MS = 3_000;
+const RMS_WINDOW_MS = 2_000;
+const RMS_INTERVAL_MS = 500;
+const ACCEL_BUFFER = 512;
+/** On after 3 s of shaking; off after 20 s of calm, so short pauses in a wash cycle don't end the run. */
+const HOLD = { onHoldMs: 3_000, offHoldMs: 20_000 };
+
+export interface MachineLive {
+  state: 'RUNNING' | 'IDLE';
+  since: number;
+}
+
+export function useDetector(sounds: DetectorSound[], machines: DetectorMachine[], onEvent: (e: DetectorOutput) => void) {
+  const [status, setStatus] = useState<DetectorStatus>('idle');
+  const [error, setError] = useState('');
+  const [bgReady, setBgReady] = useState(false);
+  const [level, setLevel] = useState(0);
+  const [sims, setSims] = useState<Record<string, number>>({});
+  const [motion, setMotion] = useState<MotionStatus>('off');
+  const [rms, setRms] = useState<number | null>(null);
+  const [machineLive, setMachineLive] = useState<Record<string, MachineLive>>({});
+  const [lastHeard, setLastHeard] = useState<{ id: string; at: number } | null>(null);
+
+  const { loadState, loadProgress, errorMessage: modelError, loadModel, infer } = useYamnet();
+
+  const soundsRef = useRef(sounds);
+  const machinesRef = useRef(machines);
+  const onEventRef = useRef(onEvent);
+  useEffect(() => void (soundsRef.current = sounds), [sounds]);
+  useEffect(() => void (machinesRef.current = machines), [machines]);
+  useEffect(() => void (onEventRef.current = onEvent), [onEvent]);
+
+  const meansRef = useRef(new Map<string, Float32Array>());
+  const debounceRef = useRef(new Map<string, DebounceState>());
+  const bgMeanRef = useRef<Float32Array | null>(null);
+  const bgUntilRef = useRef(0);
+  const bgSumRef = useRef<{ sum: Float32Array | null; n: number }>({ sum: null, n: 0 });
+  const captureRef = useRef<{ until: number; best: Float32Array | null; bestRms: number; resolve: (e: Float32Array | null) => void } | null>(null);
+
+  const streamRef = useRef<MediaStream | null>(null);
+  const ctxRef = useRef<AudioContext | null>(null);
+
+  const accelRef = useRef<AccelSample[]>([]);
+  const motionHandlerRef = useRef<((e: DeviceMotionEvent) => void) | null>(null);
+  const rmsTimerRef = useRef<number | null>(null);
+  const hystRef = useRef(new Map<string, HysteresisState>());
+  const rmsCaptureRef = useRef<{ until: number; values: number[]; resolve: (v: number | null) => void } | null>(null);
+
+  useEffect(() => {
+    loadModel();
+  }, [loadModel]);
+
+  const meanFor = (s: DetectorSound): Float32Array => {
+    let m = meansRef.current.get(s.id);
+    if (!m || m.length !== s.mean.length) {
+      m = new Float32Array(s.mean);
+      meansRef.current.set(s.id, m);
+    }
+    return m;
+  };
+
+  const handleFrame = useCallback(
+    (frame: Float32Array) => {
+      const now = Date.now();
+      const r = frameRms(frame);
+      setLevel(Math.min(1, r * 10));
+
+      const result = infer(frame);
+      if (!result) return;
+      const emb = new Float32Array(result.embedding);
+
+      // Background noise model: averaged over the first seconds of listening.
+      if (now < bgUntilRef.current) {
+        const acc = bgSumRef.current;
+        acc.sum ??= new Float32Array(emb.length);
+        for (let i = 0; i < emb.length; i++) acc.sum[i]! += emb[i]!;
+        acc.n++;
+      } else if (bgMeanRef.current === null && bgSumRef.current.n > 0) {
+        const { sum, n } = bgSumRef.current;
+        bgMeanRef.current = sum!.map((v) => v / n);
+        bgSumRef.current = { sum: null, n: 0 };
+        setBgReady(true);
+      }
+
+      // Teaching: keep the loudest frame of the recording window.
+      const cap = captureRef.current;
+      if (cap) {
+        if (now <= cap.until) {
+          if (r > cap.bestRms) {
+            cap.bestRms = r;
+            cap.best = emb;
+          }
+        } else {
+          captureRef.current = null;
+          cap.resolve(cap.best);
+        }
+      }
+
+      // Matching
+      const next: Record<string, number> = {};
+      for (const s of soundsRef.current) {
+        const mean = meanFor(s);
+        if (mean.length !== emb.length) continue;
+        const sim = cosine(emb, mean);
+        next[s.id] = sim;
+        const bg = bgMeanRef.current;
+        const pass = bg ? shouldFire(emb, mean, s.threshold, bg) : sim >= s.threshold;
+        const prev = debounceRef.current.get(s.id) ?? initialDebounceState(s.cooldownMs);
+        const { state, fired } = debounceStep(prev, pass ? 1 : 0, 0.5, now, s.cooldownMs);
+        debounceRef.current.set(s.id, state);
+        if (fired && !cap) {
+          setLastHeard({ id: s.id, at: now });
+          onEventRef.current({ kind: 'sound', soundId: s.id, confidence: Math.round(sim * 1000) / 1000, ts: now });
+        }
+      }
+      setSims(next);
+    },
+    [infer],
+  );
+
+  const framer = useAudioFramer(handleFrame);
+
+  const startMotion = useCallback(async () => {
+    if (typeof DeviceMotionEvent === 'undefined') {
+      setMotion('unsupported');
+      return;
+    }
+    type WithPerm = typeof DeviceMotionEvent & { requestPermission?: () => Promise<'granted' | 'denied'> };
+    const DME = DeviceMotionEvent as WithPerm;
+    if (typeof DME.requestPermission === 'function') {
+      try {
+        if ((await DME.requestPermission()) !== 'granted') {
+          setMotion('denied');
+          return;
+        }
+      } catch {
+        setMotion('denied');
+        return;
+      }
+    }
+    accelRef.current = [];
+    const handler = (e: DeviceMotionEvent) => {
+      const a = e.acceleration ?? e.accelerationIncludingGravity;
+      if (!a) return;
+      const buf = accelRef.current;
+      buf.push({ t: Date.now(), x: a.x ?? 0, y: a.y ?? 0, z: a.z ?? 0 });
+      if (buf.length > ACCEL_BUFFER) accelRef.current = buf.slice(buf.length - ACCEL_BUFFER);
+    };
+    motionHandlerRef.current = handler;
+    window.addEventListener('devicemotion', handler);
+    setMotion('on');
+
+    rmsTimerRef.current = window.setInterval(() => {
+      const now = Date.now();
+      const value = windowRms(accelRef.current, RMS_WINDOW_MS);
+      setRms(value);
+      const rc = rmsCaptureRef.current;
+      if (rc) {
+        if (now <= rc.until) rc.values.push(value);
+        else {
+          rmsCaptureRef.current = null;
+          rc.resolve(rc.values.length ? rc.values.reduce((a, b) => a + b, 0) / rc.values.length : null);
+        }
+      }
+      for (const m of machinesRef.current) {
+        const cfg: HysteresisConfig = { onThreshold: m.on, offThreshold: m.off, ...HOLD };
+        const prev = hystRef.current.get(m.id) ?? initialHysteresisState();
+        const nextState = hysteresisStep(prev, value, now, cfg);
+        hystRef.current.set(m.id, nextState);
+        if (nextState.current !== prev.current) {
+          setMachineLive((cur) => ({ ...cur, [m.id]: { state: nextState.current, since: now } }));
+          onEventRef.current({ kind: 'machine_state', machineId: m.id, state: nextState.current, ts: now });
+        }
+      }
+    }, RMS_INTERVAL_MS);
+  }, []);
+
+  const stopMotion = useCallback(() => {
+    if (motionHandlerRef.current) window.removeEventListener('devicemotion', motionHandlerRef.current);
+    motionHandlerRef.current = null;
+    if (rmsTimerRef.current !== null) window.clearInterval(rmsTimerRef.current);
+    rmsTimerRef.current = null;
+    setMotion('off');
+    setRms(null);
+  }, []);
+
+  /** Must be called from a tap (browsers need a gesture for the microphone). */
+  const start = useCallback(async () => {
+    if (status === 'listening' || status === 'starting') return;
+    setError('');
+    setStatus('starting');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      });
+      const ctx = new AudioContext({ sampleRate: 16_000 });
+      const source = ctx.createMediaStreamSource(stream);
+      streamRef.current = stream;
+      ctxRef.current = ctx;
+      bgMeanRef.current = null;
+      bgSumRef.current = { sum: null, n: 0 };
+      bgUntilRef.current = Date.now() + BG_COLLECT_MS;
+      setBgReady(false);
+      debounceRef.current = new Map();
+      await framer.start(ctx, source);
+      setStatus('listening');
+    } catch (err) {
+      const e = err as DOMException;
+      setError(e.name === 'NotAllowedError' ? 'mic-denied' : e.name === 'NotFoundError' ? 'no-mic' : e.message || 'mic-error');
+      setStatus('error');
+      return;
+    }
+    if (machinesRef.current.length > 0 || motion === 'off') await startMotion();
+  }, [status, framer, startMotion, motion]);
+
+  const stop = useCallback(() => {
+    framer.stop();
+    void ctxRef.current?.close();
+    ctxRef.current = null;
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    stopMotion();
+    captureRef.current?.resolve(null);
+    captureRef.current = null;
+    rmsCaptureRef.current?.resolve(null);
+    rmsCaptureRef.current = null;
+    setLevel(0);
+    setSims({});
+    setStatus('idle');
+  }, [framer, stopMotion]);
+
+  useEffect(() => () => stop(), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Record one 3 s teaching window; resolves with the loudest frame's embedding. */
+  const captureSample = useCallback(
+    () =>
+      new Promise<Float32Array | null>((resolve) => {
+        captureRef.current?.resolve(null);
+        captureRef.current = { until: Date.now() + TEACH_WINDOW_MS, best: null, bestRms: -1, resolve };
+      }),
+    [],
+  );
+
+  /** Average vibration level over `ms` (used for machine calibration). */
+  const captureVibration = useCallback(
+    (ms = 10_000) =>
+      new Promise<number | null>((resolve) => {
+        rmsCaptureRef.current?.resolve(null);
+        rmsCaptureRef.current = { until: Date.now() + ms, values: [], resolve };
+      }),
+    [],
+  );
+
+  const relearnBackground = useCallback(() => {
+    bgMeanRef.current = null;
+    bgSumRef.current = { sum: null, n: 0 };
+    bgUntilRef.current = Date.now() + BG_COLLECT_MS;
+    setBgReady(false);
+  }, []);
+
+  /** Forget a machine's hysteresis (after it is deleted or recalibrated). */
+  const resetMachine = useCallback((id: string) => {
+    hystRef.current.delete(id);
+    setMachineLive((cur) => {
+      const { [id]: _drop, ...rest } = cur;
+      return rest;
+    });
+  }, []);
+
+  return {
+    status,
+    error,
+    modelState: loadState,
+    modelProgress: loadProgress,
+    modelError,
+    bgReady,
+    level,
+    sims,
+    motion,
+    rms,
+    machineLive,
+    lastHeard,
+    start,
+    stop,
+    startMotion,
+    captureSample,
+    captureVibration,
+    relearnBackground,
+    resetMachine,
+  };
+}
+
+/** Build a taught sound from 3 sample embeddings (spec 01 teach-once). */
+export function prototypeFrom(samples: Float32Array[]): { mean: number[]; threshold: number } {
+  const p = makePrototype(samples);
+  return { mean: Array.from(p.mean, (v) => Math.round(v * 1e5) / 1e5), threshold: Math.round(p.threshold * 1000) / 1000 };
+}
+
+/** ON/OFF thresholds from calm and running vibration levels; null if the two are too close to tell apart. */
+export function thresholdsFrom(idle: number, running: number): { on: number; off: number } | null {
+  if (!(running > idle * 1.3 && running - idle > 0.01)) return null;
+  const mid = (idle + running) / 2;
+  const gap = (running - idle) * 0.1;
+  return { on: mid + gap, off: mid - gap };
+}
