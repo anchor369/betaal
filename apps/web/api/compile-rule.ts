@@ -50,8 +50,16 @@ const MAX_TEXT_CHARS = 300;
 const MAX_ITEMS = 20;
 const MAX_ID_CHARS = 100;
 const MAX_NAME_CHARS = 80;
-const TIMEOUT_MS = 10_000;
-const DEFAULT_MODEL = "gemini-flash-latest";
+/** Whole request budget (Vercel maxDuration is 30 s in vercel.json) and per-model attempt cap. */
+const TOTAL_BUDGET_MS = 22_000;
+const ATTEMPT_TIMEOUT_MS = 9_000;
+/**
+ * Models tried in order. Turning one sentence into a small JSON rule is easy work, so the
+ * fast Flash-Lite models go first. A model that is overloaded (503/429/500) or missing (404)
+ * is skipped. Override with GEMINI_MODEL (first) and GEMINI_FALLBACK_MODELS (comma list).
+ */
+const DEFAULT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest"];
+const SKIP_TO_NEXT_MODEL = new Set([404, 429, 500, 503]);
 const MODEL_PATTERN = /^[A-Za-z0-9._-]+$/;
 const LANGS: readonly string[] = ["en", "hi", "kn"];
 
@@ -186,9 +194,9 @@ async function upstreamDetail(response: Response, apiKey: string): Promise<strin
   }
 }
 
-async function callGemini(model: string, apiKey: string, requestBody: unknown): Promise<CallResult> {
+async function callGemini(model: string, apiKey: string, requestBody: unknown, timeoutMs: number): Promise<CallResult> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
@@ -237,9 +245,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
   }
 
   const apiKey = process.env.GEMINI_API_KEY;
-  const modelEnv = process.env.GEMINI_MODEL;
-  const model = modelEnv === undefined || modelEnv === "" ? DEFAULT_MODEL : modelEnv;
-  if (apiKey === undefined || apiKey.trim() === "" || !MODEL_PATTERN.test(model)) {
+  const envModels = [process.env.GEMINI_MODEL ?? "", ...(process.env.GEMINI_FALLBACK_MODELS ?? "").split(",")]
+    .map((m) => m.trim())
+    .filter((m) => m !== "");
+  const models = [...new Set([...envModels, ...DEFAULT_MODELS])];
+  if (apiKey === undefined || apiKey.trim() === "" || !models.every((m) => MODEL_PATTERN.test(m))) {
     return fail(res, "server_not_configured");
   }
 
@@ -252,18 +262,32 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       temperature: 0,
     },
   });
-  let result = await callGemini(model, apiKey, request(true));
-  // A model that rejects the schema field: try once more with JSON mode only.
-  if (result.kind === "upstream_error" && result.status === 400) {
-    result = await callGemini(model, apiKey, request(false));
+  const started = Date.now();
+  const tried: string[] = [];
+  let result: CallResult = { kind: "upstream_error", status: 0, detail: "no model tried" };
+  let model = models[0]!;
+  for (const m of models) {
+    const left = TOTAL_BUDGET_MS - (Date.now() - started);
+    if (left < 1_500) break;
+    model = m;
+    result = await callGemini(m, apiKey, request(true), Math.min(ATTEMPT_TIMEOUT_MS, left));
+    // A model that rejects the schema field: once more with JSON mode only.
+    if (result.kind === "upstream_error" && result.status === 400) {
+      const left2 = TOTAL_BUDGET_MS - (Date.now() - started);
+      if (left2 >= 1_500) result = await callGemini(m, apiKey, request(false), Math.min(ATTEMPT_TIMEOUT_MS, left2));
+    }
+    tried.push(`${m}:${result.kind === "ok" ? "ok" : result.kind === "timeout" ? "timeout" : result.status}`);
+    if (result.kind === "ok") break;
+    // Overloaded, rate-limited, missing or slow: try the next model. Anything else (bad key) won't improve.
+    if (result.kind === "upstream_error" && !SKIP_TO_NEXT_MODEL.has(result.status)) break;
   }
-  if (result.kind === "timeout") return fail(res, "timeout");
+  if (result.kind === "timeout") return send(res, STATUS_BY_CODE.timeout, { ok: false, error: "timeout", detail: tried.join(", ") });
   if (result.kind === "upstream_error") {
-    // Status and Gemini's error code help diagnose (wrong model name, bad key, quota). Never the key.
+    // Status and Gemini's error code help diagnose (model name, key, quota). Never the key.
     return send(res, STATUS_BY_CODE.upstream_error, {
       ok: false,
       error: "upstream_error",
-      detail: `Gemini HTTP ${result.status}${result.detail ? ` ${result.detail}` : ""} (model ${model})`,
+      detail: `Gemini HTTP ${result.status}${result.detail ? ` ${result.detail}` : ""} (tried ${tried.join(", ")})`,
     });
   }
 

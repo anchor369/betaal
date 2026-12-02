@@ -1,5 +1,13 @@
 {
   "rewrites": [
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
-  ]
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ],
+  "functions": {
+    "api/compile-rule.ts": {
+      "maxDuration": 30
+    }
+  }
 }

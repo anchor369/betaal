@@ -7,7 +7,7 @@ import { composerText, examplesFor, fill } from './composerText';
 const MAX_CHARS = 300;
 const MAX_ITEMS = 20;
 const MAX_NAME = 80;
-const CLIENT_TIMEOUT_MS = 12_000;
+const CLIENT_TIMEOUT_MS = 26_000; // server tries several models within 22 s
 const NEAR_LIMIT = 250;
 
 // ── Minimal SpeechRecognition typings (not in this TS DOM lib) ──────────────
