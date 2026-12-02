@@ -26,10 +26,10 @@ This plan builds the pure core of Multi-Betaal in `packages/core/src/home/`: fus
   - [x] 2.2 Write unit tests in `packages/core/src/home/brain.test.ts` for tie-break by smallest id, empty and all-offline list returning null, future `lastSeen` counting as online, dashboards ignored, and input not mutated.
   - [x] 2.3 Add property tests in `packages/core/src/home/brain.test.ts` for Properties 8 to 11 (online sensor or null, order independence, offline devices and dashboards never change the result, no online sensor precedes the winner).
   - _Requirements: 3.1 to 3.8_
-- [ ] 3. Deterministic alert ids (`packages/core/src/home/alertId.ts`)
-  - [ ] 3.1 Create `packages/core/src/home/alertId.ts` with `alertId` (128-bit hash of `JSON.stringify([ruleId, triggerKey])`, UUID shape with version 8 and variant 10xx) and `machineTriggerKey`.
-  - [ ] 3.2 Write unit tests in `packages/core/src/home/alertId.test.ts` for a known fixture string, the UUID regex and the `machineTriggerKey` format.
-  - [ ] 3.3 Add property tests in `packages/core/src/home/alertId.test.ts` for Properties 12 and 13 (deterministic and UUID-shaped, no collisions over 10 000 cases with separator-heavy strings).
+- [x] 3. Deterministic alert ids (`packages/core/src/home/alertId.ts`)
+  - [x] 3.1 Create `packages/core/src/home/alertId.ts` with `alertId` (128-bit hash of `JSON.stringify([ruleId, triggerKey])`, UUID shape with version 8 and variant 10xx) and `machineTriggerKey`.
+  - [x] 3.2 Write unit tests in `packages/core/src/home/alertId.test.ts` for a known fixture string, the UUID regex and the `machineTriggerKey` format.
+  - [x] 3.3 Add property tests in `packages/core/src/home/alertId.test.ts` for Properties 12 and 13 (deterministic and UUID-shaped, no collisions over 10 000 cases with separator-heavy strings).
   - _Requirements: 5.1 to 5.3_
 - [ ] 4. Alert queue (`packages/core/src/home/alertQueue.ts`)
   - [ ] 4.1 Create `packages/core/src/home/alertQueue.ts` with `urgencyRank`, `compareCards`, `initialAlertQueue`, `enqueueAlert` (idempotence, coalescing, speech throttle), `acknowledgeCard`, `acknowledgeAll`, `topCard` and `moreCount`.
