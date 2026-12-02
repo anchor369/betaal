@@ -31,15 +31,15 @@ This plan builds the pure core of Multi-Betaal in `packages/core/src/home/`: fus
   - [x] 3.2 Write unit tests in `packages/core/src/home/alertId.test.ts` for a known fixture string, the UUID regex and the `machineTriggerKey` format.
   - [x] 3.3 Add property tests in `packages/core/src/home/alertId.test.ts` for Properties 12 and 13 (deterministic and UUID-shaped, no collisions over 10 000 cases with separator-heavy strings).
   - _Requirements: 5.1 to 5.3_
-- [ ] 4. Alert queue (`packages/core/src/home/alertQueue.ts`)
-  - [ ] 4.1 Create `packages/core/src/home/alertQueue.ts` with `urgencyRank`, `compareCards`, `initialAlertQueue`, `enqueueAlert` (idempotence, coalescing, speech throttle), `acknowledgeCard`, `acknowledgeAll`, `topCard` and `moreCount`.
-  - [ ] 4.2 Write unit tests in `packages/core/src/home/alertQueue.test.ts` for a merge keeping card id and createdAt while raising severity and re-sorting, `speak: false` never speaking, acknowledging an unknown id being a no-op, `moreCount`, and input state not mutated.
-  - [ ] 4.3 Add property tests in `packages/core/src/home/alertQueue.test.ts` for Properties 14 to 18 (total order, no lost alerts, exact acknowledge, speech gap, idempotent enqueue).
+- [x] 4. Alert queue (`packages/core/src/home/alertQueue.ts`)
+  - [x] 4.1 Create `packages/core/src/home/alertQueue.ts` with `urgencyRank`, `compareCards`, `initialAlertQueue`, `enqueueAlert` (idempotence, coalescing, speech throttle), `acknowledgeCard`, `acknowledgeAll`, `topCard` and `moreCount`.
+  - [x] 4.2 Write unit tests in `packages/core/src/home/alertQueue.test.ts` for a merge keeping card id and createdAt while raising severity and re-sorting, `speak: false` never speaking, acknowledging an unknown id being a no-op, `moreCount`, and input state not mutated.
+  - [x] 4.3 Add property tests in `packages/core/src/home/alertQueue.test.ts` for Properties 14 to 18 (total order, no lost alerts, exact acknowledge, speech gap, idempotent enqueue).
   - _Requirements: 7.1, 7.3 to 7.12_
-- [ ] 5. Late-event admission (`packages/core/src/home/order.ts`)
-  - [ ] 5.1 Create `packages/core/src/home/order.ts` with `MAX_LAG_MS = 10_000` and `toEngineInput`.
-  - [ ] 5.2 Write unit tests in `packages/core/src/home/order.test.ts` for `MAX_LAG_MS === 10000` and the default parameter, the edge at exactly `maxLagMs` (clamped, not stale), one ms beyond (null), and a clamped event being processed by `step()` while the unclamped one is ignored.
-  - [ ] 5.3 Add property tests in `packages/core/src/home/order.test.ts` for Properties 20 and 21 (admission rule, pure copy).
+- [x] 5. Late-event admission (`packages/core/src/home/order.ts`)
+  - [x] 5.1 Create `packages/core/src/home/order.ts` with `MAX_LAG_MS = 10_000` and `toEngineInput`.
+  - [x] 5.2 Write unit tests in `packages/core/src/home/order.test.ts` for `MAX_LAG_MS === 10000` and the default parameter, the edge at exactly `maxLagMs` (clamped, not stale), one ms beyond (null), and a clamped event being processed by `step()` while the unclamped one is ignored.
+  - [x] 5.3 Add property tests in `packages/core/src/home/order.test.ts` for Properties 20 and 21 (admission rule, pure copy).
   - _Requirements: 4.10, 12.1 to 12.8_
 - [ ] 6. Failover state
   - [ ] 6.1 Write `packages/core/src/home/failover.test.ts` with Property 19 (JSON round-trip of `{ engine, fusion }` for engine states reachable by `step()` over rules built with `RuleSchema.parse`, and the same results after restore).
