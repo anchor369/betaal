@@ -3,6 +3,7 @@ import { useDuration, useI18n } from '../i18n';
 import { alertText } from '../lib/alertText';
 import { listAlertsBetween, listEventsBetween, type AlertRow, type FullEventRow } from '../lib/data';
 import { Button, Icon, inputClass, Segmented } from '../ui';
+import { HistoryRange } from './HistoryRange';
 import { WrongButton } from './Feedback';
 import { useHome } from './HomeData';
 import { Section, Shell } from './Shell';
@@ -21,6 +22,7 @@ export default function HistoryPage() {
   const h = useHome();
   const today = startOfDay(h.now);
   const [day, setDay] = useState(today);
+  const [mode, setMode] = useState<'day' | 'range'>('day');
   const [filter, setFilter] = useState<Filter>('all');
   const [device, setDevice] = useState<string>('all');
   const [events, setEvents] = useState<FullEventRow[]>([]);
@@ -91,6 +93,27 @@ export default function HistoryPage() {
   return (
     <Shell title={t('navHistory')}>
       <div className="flex flex-col gap-6 pb-8">
+        <div className="self-start">
+          <Segmented<'day' | 'range'>
+            label={t('historyMode')}
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: 'day', label: t('oneDay') },
+              { value: 'range', label: t('dateRange') },
+            ]}
+          />
+        </div>
+        {mode === 'range' ? (
+          <HistoryRange
+            onOpenDay={(d) => {
+              setDay(d);
+              setMode('day');
+              window.scrollTo({ top: 0 });
+            }}
+          />
+        ) : (
+        <>
         <div className="flex flex-wrap items-center gap-3">
           <p className="flex-1 text-2xl font-extrabold">{isToday ? t('today') : day === addDays(today, -1) ? t('yesterday') : dateLabel}</p>
           <label className="flex items-center gap-2">
@@ -109,7 +132,7 @@ export default function HistoryPage() {
           </label>
         </div>
 
-        <div ref={stripRef} role="list" aria-label={t('pickDate')} className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-2 sm:-mx-8 sm:px-8">
+        <div ref={stripRef} role="list" aria-label={t('pickDate')} className="thin-scroll -mx-4 flex gap-2 overflow-x-auto px-4 pb-2 sm:-mx-8 sm:px-8">
           {strip.map((d) => {
             const n = counts[dayKey(d)] ?? 0;
             const sel = d === day;
@@ -266,6 +289,8 @@ export default function HistoryPage() {
             </ol>
           )}
         </Section>
+        </>
+        )}
       </div>
     </Shell>
   );

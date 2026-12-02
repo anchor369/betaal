@@ -6,6 +6,7 @@
 interface ApiRequest {
   method?: string;
   body?: unknown;
+  headers?: Record<string, string | string[] | undefined>;
 }
 
 interface ApiResponse {
@@ -22,6 +23,7 @@ interface Item {
 }
 
 type ErrorCode =
+  | "rate_limited"
   | "method_not_allowed"
   | "bad_request"
   | "text_invalid"
@@ -34,6 +36,7 @@ type ErrorCode =
   | "bad_model_output";
 
 const STATUS_BY_CODE: Record<ErrorCode, number> = {
+  rate_limited: 429,
   method_not_allowed: 405,
   bad_request: 400,
   text_invalid: 400,
@@ -288,8 +291,33 @@ async function callGemini(model: string, apiKey: string, requestBody: unknown, t
   }
 }
 
+// Best-effort abuse guard: at most RATE_MAX requests per minute per IP on one warm function
+// instance (Gemini costs money and the endpoint is public). Not a security boundary.
+const RATE_WINDOW_MS = 60_000;
+const RATE_MAX = 20;
+const hits = new Map<string, number[]>();
+
+function clientIp(req: ApiRequest): string {
+  const h = req.headers?.["x-forwarded-for"] ?? req.headers?.["x-real-ip"];
+  const v = Array.isArray(h) ? h[0] : h;
+  return (v ?? "unknown").split(",")[0]!.trim();
+}
+
+function rateLimited(ip: string, now: number): boolean {
+  const recent = (hits.get(ip) ?? []).filter((t) => now - t < RATE_WINDOW_MS);
+  if (recent.length >= RATE_MAX) {
+    hits.set(ip, recent);
+    return true;
+  }
+  recent.push(now);
+  hits.set(ip, recent);
+  if (hits.size > 5_000) hits.clear(); // keep memory bounded
+  return false;
+}
+
 export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
   if (req.method !== "POST") return fail(res, "method_not_allowed");
+  if (rateLimited(clientIp(req), Date.now())) return fail(res, "rate_limited");
 
   const body = parseBody(req.body);
   if (body === null) return fail(res, "bad_request");

@@ -62,6 +62,7 @@ export default function SettingsPage() {
                     <Icon name="user" className="text-mint" /> {t('signedInAs', { email: account.email ?? '' })}
                   </p>
                   <p className="text-sm text-haze">{t('signedInHint')}</p>
+                  {h.sensorHere && <p className="rounded-xl bg-lamp/15 p-3 text-sm">{t('signOutBetaalWarn', { name: h.sensorHere.name })}</p>}
                   <Button
                     variant="secondary"
                     className="self-start"
@@ -118,7 +119,8 @@ export default function SettingsPage() {
 
         <div className="flex flex-col gap-8">
           <Section title={t('homeTitle')} id="home-h">
-            <div className="flex flex-col gap-5 rounded-3xl bg-card p-5">
+            <fieldset disabled={!h.isOwner} className="flex flex-col gap-5 rounded-3xl bg-card p-5 disabled:opacity-60">
+              {!h.isOwner && <p className="rounded-xl bg-room p-3 text-base">{t('ownerOnlySettings')}</p>}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -173,7 +175,7 @@ export default function SettingsPage() {
               <Link to="/money" className="press flex items-center gap-2 rounded-2xl bg-room px-4 py-3 font-semibold">
                 <Icon name="money" /> <span className="flex-1">{t('rateIs', { r: h.home?.tariff_per_kwh ?? 7 })}</span> <Icon name="chevron" />
               </Link>
-            </div>
+            </fieldset>
           </Section>
 
           <Section title={t('moreTitle')} id="more-h">

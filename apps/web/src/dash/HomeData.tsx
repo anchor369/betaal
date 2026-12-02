@@ -25,7 +25,7 @@ import {
   type SoundRow,
   type StoredRule,
 } from '../lib/data';
-import { findHome, listDevices, startHeartbeat, type DeviceRow } from '../lib/home';
+import { findHome, listDevices, myRole, savedSensor, startHeartbeat, type DeviceRow, type SensorIdentity } from '../lib/home';
 import { fuseSoundEvents } from './stats';
 import { supabaseConfigured } from '../lib/supabase';
 
@@ -56,6 +56,11 @@ export interface HomeData {
   live: boolean;
   now: number;
   myDeviceId: string | null;
+  /** 'owner' can do everything; 'sensor' (a Betaal phone opening the dashboard) cannot add Betaals or change home settings. */
+  role: 'owner' | 'sensor' | null;
+  isOwner: boolean;
+  /** This phone is also a Betaal of this home. */
+  sensorHere: SensorIdentity | null;
   /** Newest event (drives the ghost's flight to a room). */
   lastEvent: FullEventRow | null;
   reload: (what?: 'all' | 'items' | 'rules' | 'devices' | 'alerts' | 'home' | 'feedback') => Promise<void>;
@@ -96,6 +101,7 @@ export function HomeDataProvider({ children }: { children: ReactNode }) {
   const [now, setNow] = useState(Date.now());
   const [myDeviceId, setMyDeviceId] = useState<string | null>(null);
   const [lastEvent, setLastEvent] = useState<FullEventRow | null>(null);
+  const [role, setRole] = useState<'owner' | 'sensor' | null>(null);
 
   // Which home? (null → sign in or start a new one)
   useEffect(() => {
@@ -143,6 +149,7 @@ export function HomeDataProvider({ children }: { children: ReactNode }) {
     registerDashboard(homeId)
       .then(setMyDeviceId)
       .catch(() => setMyDeviceId(null));
+    myRole(homeId).then(setRole).catch(() => setRole(null));
     const offs = [
       watchTable<FullEventRow>(homeId, 'events', (c) => {
         const row = c.row;
@@ -183,6 +190,16 @@ export function HomeDataProvider({ children }: { children: ReactNode }) {
     const id = window.setInterval(() => setNow(Date.now()), 5_000);
     return () => window.clearInterval(id);
   }, []);
+
+  // After midnight "today" is a new day: reload so counts and the status line start fresh.
+  const dayRef = useRef(new Date().toDateString());
+  useEffect(() => {
+    const d = new Date(now).toDateString();
+    if (d !== dayRef.current) {
+      dayRef.current = d;
+      void reload('all');
+    }
+  }, [now, reload]);
 
   // Apply this dashboard's alert settings and the home's quiet hours.
   const me = devices.find((d) => d.id === myDeviceId);
@@ -254,6 +271,12 @@ export function HomeDataProvider({ children }: { children: ReactNode }) {
       live,
       now,
       myDeviceId,
+      role,
+      isOwner: role === 'owner',
+      sensorHere: (() => {
+        const sns = savedSensor();
+        return sns && sns.homeId === homeId ? sns : null;
+      })(),
       lastEvent,
       reload,
       ack,
@@ -262,7 +285,7 @@ export function HomeDataProvider({ children }: { children: ReactNode }) {
         if (!id) setStatus('nohome');
       },
     }),
-    [status, error, homeId, home, devices, sensors, sounds, machines, rules, alerts, todayFused, monthMachine, feedback, names, ruleMap, live, now, myDeviceId, lastEvent, reload, ack],
+    [status, error, homeId, home, devices, sensors, sounds, machines, rules, alerts, todayFused, monthMachine, feedback, names, ruleMap, live, now, myDeviceId, role, lastEvent, reload, ack],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { NavLink, Link } from 'react-router-dom';
 import { LangSwitch, useI18n, type Key } from '../i18n';
 import { haptic, Icon, MiniGhost } from '../ui';
+import { ChatBubble } from './ChatBubble';
 import { useHome } from './HomeData';
 
 const NAV: { to: string; key: Key; icon: string }[] = [
@@ -15,7 +16,7 @@ const NAV: { to: string; key: Key; icon: string }[] = [
 /** Dashboard frame: left rail on wide screens, labelled bottom tabs on phones. */
 export function Shell({ children, title, back }: { children: ReactNode; title?: string; back?: string }) {
   const { t } = useI18n();
-  const { home, live } = useHome();
+  const { home, live, sensorHere } = useHome();
   return (
     <div className="night-sky min-h-screen font-anek text-moon lg:flex">
       <nav aria-label={t('mainNav')} className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col gap-1 border-r border-wall/70 px-4 py-6 lg:flex">
@@ -64,9 +65,19 @@ export function Shell({ children, title, back }: { children: ReactNode; title?: 
             <Icon name="settings" />
           </Link>
         </header>
+        {sensorHere && (
+          <div className="mx-auto mb-3 max-w-5xl px-4 sm:px-8">
+            <Link to="/s" onClick={() => haptic()} className="press flex items-center gap-3 rounded-2xl border-2 border-mint/60 bg-card px-4 py-3">
+              <Icon name="phone" className="shrink-0 text-mint" />
+              <span className="min-w-0 flex-1 text-base">{t('alsoBetaal', { name: sensorHere.name })}</span>
+              <span className="shrink-0 font-bold text-mint">{t('backToBetaal')} →</span>
+            </Link>
+          </div>
+        )}
         <main className="mx-auto max-w-5xl px-4 sm:px-8">{children}</main>
       </div>
 
+      <ChatBubble />
       <nav aria-label={t('mainNav')} className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-wall bg-deep/95 px-1 pb-[max(env(safe-area-inset-bottom),10px)] pt-1.5 backdrop-blur lg:hidden">
         {NAV.map((n) => (
           <NavLink

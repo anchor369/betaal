@@ -295,6 +295,16 @@ export function useDetector(sounds: DetectorSound[], machines: DetectorMachine[]
       const source = ctx.createMediaStreamSource(stream);
       streamRef.current = stream;
       ctxRef.current = ctx;
+      // Another app (a phone call, the camera, a voice assistant) can take the microphone away.
+      // Say so instead of looking like it is still listening.
+      stream.getAudioTracks().forEach((track) => {
+        track.onended = () => {
+          if (streamRef.current !== stream) return;
+          stopRef.current();
+          setError('mic-lost');
+          setStatus('error');
+        };
+      });
       bgMeanRef.current = null;
       bgSumRef.current = { sum: null, n: 0 };
       bgUntilRef.current = Date.now() + BG_COLLECT_MS;
@@ -327,6 +337,8 @@ export function useDetector(sounds: DetectorSound[], machines: DetectorMachine[]
     setStatus('idle');
   }, [framer, stopMotion]);
 
+  const stopRef = useRef(stop);
+  stopRef.current = stop;
   useEffect(() => () => stop(), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Record one 3 s teaching window; resolves with the loudest frame's embedding. */

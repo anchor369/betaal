@@ -91,3 +91,9 @@ body { background: #12133A; }
   .press:active:not(:disabled) { transform: none; }
   .ghost-flight { transition: opacity 200ms ease !important; }
 }
+
+/* Thin, on-theme horizontal scrollbars (date strip, chips) instead of the white OS bar. */
+.thin-scroll { scrollbar-width: thin; scrollbar-color: #2A2B66 transparent; }
+.thin-scroll::-webkit-scrollbar { height: 6px; }
+.thin-scroll::-webkit-scrollbar-track { background: transparent; }
+.thin-scroll::-webkit-scrollbar-thumb { background: #2A2B66; border-radius: 999px; }

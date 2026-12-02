@@ -2,6 +2,8 @@ import { supabase } from './supabase';
 
 const HOME_KEY = 'betaal.homeId.v1';
 const DEVICE_KEY = 'betaal.device.v1';
+/** The Betaal this phone was, kept after unpairing so re-pairing restores the same Betaal. */
+const PREV_DEVICE_KEY = 'betaal.device.prev.v1';
 
 export interface SensorIdentity {
   homeId: string;
@@ -51,6 +53,12 @@ export async function findHome(): Promise<string | null> {
   if (owned?.home_id) {
     localStorage.setItem(HOME_KEY, owned.home_id as string);
     return owned.home_id as string;
+  }
+  // A Betaal phone opening the dashboard: show its own home (read and manage, no owner-only actions).
+  const sensor = savedSensor();
+  if (sensor) {
+    const { data } = await sb.from('homes').select('id').eq('id', sensor.homeId).maybeSingle();
+    if (data) return sensor.homeId;
   }
   return null;
 }
@@ -116,7 +124,10 @@ export async function joinHome(code: string, deviceName: string): Promise<Sensor
   } catch (e) {
     return { error: 'auth', message: (e as Error).message };
   }
-  const { data, error } = await supabase().rpc('join_home', { pair_code: code, device_name: deviceName });
+  // Send the Betaal this phone remembers: the server reuses it (same name and history)
+  // instead of adding a duplicate, if it is still a Betaal of that home (migration 006).
+  const prev = savedSensor()?.deviceId ?? previousSensorId();
+  const { data, error } = await supabase().rpc('join_home', { pair_code: code, device_name: deviceName, prev_device: prev });
   if (error) {
     const m = error.message;
     const kind: JoinError = m.includes('expired') ? 'expired' : m.includes('used') ? 'used' : m.includes('invalid') ? 'invalid' : 'unknown';
@@ -129,7 +140,12 @@ export async function joinHome(code: string, deviceName: string): Promise<Sensor
   const name = (dev as { name?: string } | null)?.name ?? (deviceName || 'Betaal');
   const identity: SensorIdentity = { homeId: row.joined_home_id, deviceId: row.joined_device_id, name };
   localStorage.setItem(DEVICE_KEY, JSON.stringify(identity));
+  localStorage.removeItem(PREV_DEVICE_KEY);
   return identity;
+}
+
+function previousSensorId(): string | null {
+  return localStorage.getItem(PREV_DEVICE_KEY);
 }
 
 /** This phone's sensor identity, if it has been paired. */
@@ -142,11 +158,22 @@ export function savedSensor(): SensorIdentity | null {
   }
 }
 
+/** Stop being a Betaal on this phone. The id is remembered so a re-pair restores the same Betaal. */
 export function forgetSensor(): void {
+  const id = savedSensor()?.deviceId;
+  if (id) localStorage.setItem(PREV_DEVICE_KEY, id);
   localStorage.removeItem(DEVICE_KEY);
 }
 
-export type HeartbeatStatus = { ok: true; at: string } | { ok: false; message: string; lost: boolean };
+/** The caller's role in a home: 'owner', 'sensor' or null (migration 006). */
+export async function myRole(homeId: string): Promise<'owner' | 'sensor' | null> {
+  const { data, error } = await supabase().rpc('my_role', { target_home: homeId });
+  if (error) return null;
+  return data === 'owner' || data === 'sensor' ? data : null;
+}
+
+/** `offsetMs` = server clock − this phone's clock (≈, half the round trip): a phone with a wrong clock is corrected. */
+export type HeartbeatStatus = { ok: true; at: string; offsetMs: number } | { ok: false; message: string; lost: boolean };
 
 /**
  * Mark this phone as seen (server clock) now, every 30 s, and when the tab comes back.
@@ -155,11 +182,14 @@ export type HeartbeatStatus = { ok: true; at: string } | { ok: false; message: s
 export function startHeartbeat(deviceId: string, onStatus?: (s: HeartbeatStatus) => void, everyMs = 30_000): () => void {
   const beat = async () => {
     try {
+      const sent = Date.now();
       const { data, error } = await supabase().rpc('heartbeat', { device: deviceId });
+      const got = Date.now();
       if (error) {
         onStatus?.({ ok: false, message: error.message, lost: error.message.includes('device not found') });
       } else {
-        onStatus?.({ ok: true, at: String(data) });
+        const server = Date.parse(String(data));
+        onStatus?.({ ok: true, at: String(data), offsetMs: Number.isFinite(server) ? Math.round(server - (sent + got) / 2) : 0 });
       }
     } catch (e) {
       onStatus?.({ ok: false, message: (e as Error).message, lost: false });

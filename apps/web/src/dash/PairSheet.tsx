@@ -9,7 +9,7 @@ import { useHome } from './HomeData';
 export function PairSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useI18n();
   const { toast } = useToast();
-  const { homeId, devices, reload } = useHome();
+  const { homeId, devices, reload, isOwner } = useHome();
   const [pair, setPair] = useState<{ code: string; expiresAt: number; qr: string } | null>(null);
   const [error, setError] = useState('');
   const [now, setNow] = useState(Date.now());
@@ -28,9 +28,9 @@ export function PairSheet({ open, onClose }: { open: boolean; onClose: () => voi
   };
 
   useEffect(() => {
-    if (open) void make();
+    if (open && isOwner) void make();
     else setPair(null);
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, isOwner]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!pair) return;
@@ -53,10 +53,13 @@ export function PairSheet({ open, onClose }: { open: boolean; onClose: () => voi
   return (
     <Sheet open={open} onClose={onClose} title={t('scanTitle')}>
       <div className="flex flex-col items-center gap-4 text-center">
-        {pair ? (
+        {!isOwner ? (
+          <p className="rounded-2xl bg-room p-4 text-lg">{t('ownerOnlyPair')}</p>
+        ) : pair ? (
           <>
             <img src={pair.qr} alt={`QR ${pair.code}`} className="h-64 w-64 rounded-2xl" />
             <p className="text-haze">{t('scanHint')}</p>
+            <p className="text-sm text-haze">{t('scanWays')}</p>
             <p className="font-mono text-4xl font-bold tracking-[0.3em] text-lamp">{pair.code}</p>
             <p className={left > 0 ? 'text-haze' : 'font-bold text-coral'}>
               {left > 0 ? t('expiresIn', { t: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` }) : t('expired')}

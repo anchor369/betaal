@@ -92,9 +92,14 @@ export async function getHome(homeId: string): Promise<HomeRow> {
 }
 
 export async function updateHome(homeId: string, patch: Partial<Pick<HomeRow, 'name' | 'tariff_per_kwh' | 'ntfy_topic' | 'lang' | 'prefs'>>): Promise<void> {
-  const { error } = await supabase().from('homes').update(patch).eq('id', homeId);
+  // RLS lets only the owner update a home; a blocked update returns no rows, not an error.
+  const { data, error } = await supabase().from('homes').update(patch).eq('id', homeId).select('id');
   fail(error);
+  if (!data || data.length === 0) throw new Error(OWNER_ONLY);
 }
+
+/** Message for an action only the home's owner may do (shown in a toast). */
+export const OWNER_ONLY = 'Only the home owner can change this. Sign in with the owner’s email in Settings.';
 
 // ── Sounds & machines ────────────────────────────────────────────────────────
 

@@ -38,6 +38,8 @@ import { devicePrefsOf } from '../dash/HomeData';
 import { useTextSize, type TextSize } from '../dash/textSize';
 import { addNegative, raiseThreshold, type Negative } from '../sensor/negatives';
 import { CalibratePanel, Diagnostics, TeachPanel } from '../sensor/panels';
+import { QrScanner } from '../sensor/QrScanner';
+import { useSingleTab } from '../sensor/singleTab';
 import { prototypeFrom, useDetector, type DetectorMachine, type DetectorOutput, type DetectorSound } from '../sensor/useDetector';
 import { useEngine, type EngineHit } from '../sensor/useEngine';
 import { Button, Field, haptic, Icon, inputClass, MiniGhost, Segmented, Sheet, useToast } from '../ui';
@@ -65,6 +67,7 @@ export default function SensorPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
+  const [scanning, setScanning] = useState(false);
   const autoRepairDone = useRef(false);
 
   useEffect(() => {
@@ -86,10 +89,10 @@ export default function SensorPage() {
 
   if (!supabaseConfigured) return <SetupNeeded />;
 
-  const pair = async () => {
+  const pair = async (withCode = code) => {
     setBusy(true);
     setError('');
-    const result = await joinHome(code.trim().toUpperCase(), name.trim());
+    const result = await joinHome(withCode.trim().toUpperCase(), name.trim());
     setBusy(false);
     if ('error' in result) {
       setError(t(ERR_KEY[result.error] ?? 'err_unknown'));
@@ -127,6 +130,10 @@ export default function SensorPage() {
           </div>
           <h1 className="text-center text-4xl font-extrabold">{t('makeBetaal')}</h1>
           <p className="text-center text-lg text-haze">{t('pairHelp')}</p>
+          <Button size="lg" variant="moon" icon={<Icon name="flash" />} onClick={() => setScanning(true)}>
+            {t('scanQr')}
+          </Button>
+          <p className="text-center text-sm text-haze">{t('orTypeCode')}</p>
           <Field label={t('pairingCode')}>
             <input
               value={code}
@@ -139,7 +146,7 @@ export default function SensorPage() {
           <Field label={t('phoneName')}>
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('phoneNamePh')} maxLength={40} className={inputClass} />
           </Field>
-          <Button type="submit" size="xl" loading={busy} disabled={code.trim().length !== 6}>
+          <Button type="submit" size="xl" variant="primary" loading={busy} disabled={code.trim().length !== 6}>
             {t('pairBtn')}
           </Button>
           {error && (
@@ -151,6 +158,17 @@ export default function SensorPage() {
             {t('openDashboard')}
           </Link>
         </form>
+        <Sheet open={scanning} onClose={() => setScanning(false)} title={t('scanQr')}>
+          {scanning && (
+            <QrScanner
+              onCode={(c) => {
+                setScanning(false);
+                setCode(c);
+                void pair(c);
+              }}
+            />
+          )}
+        </Sheet>
       </main>
     );
   }
@@ -194,6 +212,7 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
   const [devices, setDevices] = useState<DeviceRow[]>([]);
   const [speech, setSpeech] = useState<SpeechStatus>(getSpeechStatus);
   const [size, setSize] = useTextSize();
+  const tab1 = useSingleTab();
   useEffect(() => onSpeechStatus(setSpeech), []);
 
   // ── Load + live updates ────────────────────────────────────────────────────
@@ -315,6 +334,15 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
     [myMachines],
   );
 
+  // Server clock − phone clock. Rows we store use server time, so a phone with a wrong clock
+  // still lands on the right minute in History. The engine itself stays on the phone clock.
+  const clockOffset = useRef(0);
+  useEffect(() => {
+    if (beat?.ok && Math.abs(beat.offsetMs) > 1500) clockOffset.current = beat.offsetMs;
+    else if (beat?.ok) clockOffset.current = 0;
+  }, [beat]);
+  const serverIso = (ms: number) => new Date(ms + clockOffset.current).toISOString();
+
   // ── Alerts from the engine ─────────────────────────────────────────────────
   const namesRef = useRef(names);
   namesRef.current = names;
@@ -336,7 +364,7 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
           severity,
           message,
           data: alert.data,
-          ts: new Date(alert.ts).toISOString(),
+          ts: serverIso(alert.ts),
         });
         raise({
           id,
@@ -367,7 +395,7 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
         ref_id: e.kind === 'sound' ? e.soundId : e.machineId,
         state: e.kind === 'sound' ? null : e.state,
         confidence: e.kind === 'sound' ? e.confidence : null,
-        ts: new Date(e.ts).toISOString(),
+        ts: serverIso(e.ts),
       };
       void queue('events', { ...row, home_id: identity.homeId });
       setToday((prev) => [...prev, row]);
@@ -507,18 +535,45 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
 
   const heardRecently = det.lastHeard && now - det.lastHeard.at < 4_000 ? det.lastHeard : null;
   const removed = beat !== null && !beat.ok && beat.lost;
-  const micMessage = det.error === 'mic-denied' ? t('micDenied') : det.error === 'no-mic' ? t('noMic') : det.error ? t('micError', { msg: det.error }) : '';
+  const micMessage = det.error === 'mic-lost' ? t('micLost') : det.error === 'mic-denied' ? t('micDenied') : det.error === 'no-mic' ? t('noMic') : det.error ? t('micError', { msg: det.error }) : '';
 
+  const wanted = useRef(false);
   const start = async () => {
     // Inside the tap: lets this phone speak later alerts without a tap (Android Chrome rule).
     unlockSpeech(t('voiceHello'), VOICE[lang]);
+    wanted.current = true;
     await det.start();
   };
+  const stopListening = () => {
+    wanted.current = false;
+    det.stop();
+  };
+  // The microphone was taken by another app (a call): try again every few seconds while visible.
+  useEffect(() => {
+    if (det.error !== 'mic-lost' || !wanted.current) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && det.status !== 'listening' && det.status !== 'starting') void det.start();
+    }, 5_000);
+    return () => window.clearInterval(id);
+  }, [det.error, det.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const openSheet = async (s: Exclude<SheetKind, null>) => {
     haptic();
     if (!listening) await start();
     setSheet(s);
   };
+
+  if (tab1.state === 'other') {
+    return (
+      <main className="night-sky flex min-h-screen flex-col items-center justify-center gap-6 px-5 text-center font-anek text-moon">
+        <Ghost size={120} mood="sleep" />
+        <p className="text-4xl font-extrabold">{t('otherTabTitle')}</p>
+        <p className="max-w-sm text-lg text-haze">{t('otherTabHelp')}</p>
+        <Button size="lg" onClick={tab1.takeOver}>
+          {t('useThisTab')}
+        </Button>
+      </main>
+    );
+  }
 
   if (removed) {
     return (
@@ -606,7 +661,7 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
                 </p>
               )}
               {listening ? (
-                <Button variant="secondary" size="lg" icon={<Icon name="moon" />} onClick={det.stop}>
+                <Button variant="secondary" size="lg" icon={<Icon name="moon" />} onClick={stopListening}>
                   {t('stopListening')}
                 </Button>
               ) : (
@@ -757,6 +812,7 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
                 {t('testAlert')}
               </Button>
               {listening && <p className="font-mono text-xs text-haze">{t('perfLine', { ms: det.perf.ms, dropped: det.perf.dropped })}</p>}
+              {beat?.ok && Math.abs(beat.offsetMs) > 5_000 && <p className="text-sm text-lamp">{t('clockOff', { s: Math.round(beat.offsetMs / 1000) })}</p>}
             </div>
             <div className="rounded-3xl bg-card p-5">
               <Diagnostics identity={identity} beat={beat} pending={pending} onReset={onReset} />

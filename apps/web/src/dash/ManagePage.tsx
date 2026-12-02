@@ -345,7 +345,7 @@ function MachinesTab() {
             <span className="min-w-0 flex-1">
               <span className="block truncate text-xl font-bold">{m.name}</span>
               <span className="block text-sm text-haze">
-                {t('onPhone', { name: h.devices.find((d) => d.id === m.device_id)?.name ?? '?' })} · {m.rated_watts ? `${m.rated_watts} W` : t('wattsUnknown')}
+                {h.devices.some((d) => d.id === m.device_id) ? t('onPhone', { name: h.devices.find((d) => d.id === m.device_id)!.name }) : t('machineNoBetaal')} · {m.rated_watts ? `${m.rated_watts} W` : t('wattsUnknown')}
               </span>
             </span>
             <Button

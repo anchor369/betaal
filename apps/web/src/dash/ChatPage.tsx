@@ -21,12 +21,13 @@ interface Msg {
   big?: string;
 }
 
-const STORE = 'betaal.chat.v1';
+// One conversation per home (a phone can switch homes by signing in).
+const storeKey = (homeId: string | null) => `betaal.chat.v1.${homeId ?? 'none'}`;
 const MAX_CHARS = 300;
 
-function loadMsgs(): Msg[] {
+function loadMsgs(homeId: string | null): Msg[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORE) ?? '[]') as Msg[];
+    const raw = JSON.parse(localStorage.getItem(storeKey(homeId)) ?? '[]') as Msg[];
     return Array.isArray(raw) ? raw.slice(-40) : [];
   } catch {
     return [];
@@ -99,13 +100,17 @@ async function answer(h: HomeData, t: T, dur: (ms: number) => string, topic: str
   return { text: t('ansSummary', { when, heard, run: dur(runMin * 60_000), r: cost.toFixed(0), alerts: alerts.length }) };
 }
 
-export default function ChatPage() {
+/**
+ * The chat itself: messages + composer in a column that fills its parent.
+ * Used by the Ask page and by the floating chat bubble (same conversation, kept in localStorage).
+ */
+export function ChatPanel({ compact = false }: { compact?: boolean }) {
   const { t, lang } = useI18n();
   const dur = useDuration();
   const { toast } = useToast();
   const h = useHome();
   const cs = composerText[lang];
-  const [msgs, setMsgs] = useState<Msg[]>(loadMsgs);
+  const [msgs, setMsgs] = useState<Msg[]>(() => loadMsgs(h.homeId));
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
@@ -113,8 +118,8 @@ export default function ChatPage() {
   const dict = useDictation(VOICE[lang], (s) => setText(s.slice(0, MAX_CHARS)));
 
   useEffect(() => {
-    localStorage.setItem(STORE, JSON.stringify(msgs.slice(-40)));
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    localStorage.setItem(storeKey(h.homeId), JSON.stringify(msgs.slice(-40)));
+    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [msgs]);
 
   const items = useMemo(
@@ -184,7 +189,7 @@ export default function ChatPage() {
       }
     } catch (e) {
       const code = (e as Error).name === 'AbortError' ? 'timeout' : (e as Error).message;
-      push({ role: 'betaal', kind: 'error', text: code === 'timeout' ? cs.errTimeout : code === 'server_not_configured' ? cs.errServer : code === 'Failed to fetch' ? cs.errNetwork : cs.errTryAgain });
+      push({ role: 'betaal', kind: 'error', text: code === 'rate_limited' ? t('chatSlowDown') : code === 'timeout' ? cs.errTimeout : code === 'server_not_configured' ? cs.errServer : code === 'Failed to fetch' ? cs.errNetwork : cs.errTryAgain });
     }
     setBusy(false);
     inputRef.current?.focus();
@@ -203,12 +208,12 @@ export default function ChatPage() {
   };
 
   return (
-    <Shell title={t('navChat')}>
-      <div className="flex min-h-[60vh] flex-col gap-4 pb-40">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1 pb-4">
         {msgs.length === 0 && (
           <div className="fade-in flex flex-col items-center gap-3 py-6 text-center">
             <span className="ghost-bob">
-              <MiniGhost size={88} />
+              <MiniGhost size={compact ? 64 : 88} />
             </span>
             <p className="text-2xl font-bold">{t('chatHello')}</p>
             <p className="max-w-md text-lg text-haze">{t('chatHelloHint')}</p>
@@ -270,10 +275,10 @@ export default function ChatPage() {
         <div ref={endRef} />
       </div>
 
-      <div className="fixed inset-x-0 bottom-[84px] z-30 border-t border-wall bg-deep/95 px-3 py-3 backdrop-blur lg:bottom-0 lg:left-60">
+      <div className="shrink-0 border-t border-wall bg-deep/95 px-2 py-3">
         <div className="mx-auto flex max-w-3xl flex-col gap-2">
           {!busy && (
-            <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+            <div className="thin-scroll -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
               {suggestions.map((s) => (
                 <button key={s} type="button" onClick={() => void send(s)} className="press shrink-0 rounded-full border-2 border-wall bg-card px-4 py-2 text-base font-semibold hover:border-lamp">
                   {s}
@@ -324,6 +329,17 @@ export default function ChatPage() {
           </form>
           {dict.error && dict.error !== 'unsupported' && <p className="text-sm text-coral">{dict.error === 'denied' ? cs.micDenied : dict.error === 'nothing' ? cs.micNothing : cs.micError}</p>}
         </div>
+      </div>
+    </div>
+  );
+}
+
+export default function ChatPage() {
+  const { t } = useI18n();
+  return (
+    <Shell title={t('navChat')}>
+      <div className="h-[calc(100dvh-250px)] min-h-[420px] lg:h-[calc(100dvh-150px)]">
+        <ChatPanel />
       </div>
     </Shell>
   );
