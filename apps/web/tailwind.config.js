@@ -8,18 +8,32 @@ export default {
     extend: {
       // Design tokens from .kiro/steering/design.md
       colors: {
-        night: '#0E0B1F',
-        dusk: '#1B1638',
-        mist: '#E9E6FF',
-        ash: '#A39EC7',
-        ghost: '#7CF5D2',
-        diya: '#FFB347',
-        sindoor: '#FF5A5F',
-        jade: '#3DDC97',
+        // Legacy names (spec 01-06 components), now mapped onto the Haunted Dollhouse palette
+        // so older screens match the new look without a rewrite.
+        night: '#12133A',
+        dusk: '#1E1F55',
+        mist: '#F4F1DE',
+        ash: '#B9B7E0',
+        ghost: '#FFC857',
+        diya: '#FFC857',
+        sindoor: '#FF5D73',
+        jade: '#8FE8C8',
+        // Haunted Dollhouse (docs/design/ux-plan.md §1)
+        sky: '#12133A',
+        deep: '#0B0C2A',
+        wall: '#2A2B66',
+        room: '#1A1B4A',
+        card: '#1E1F55',
+        moon: '#F4F1DE',
+        lamp: '#FFC857',
+        coral: '#FF5D73',
+        mint: '#8FE8C8',
+        haze: '#B9B7E0',
       },
       fontFamily: {
-        heading: ['"Baloo 2"', 'system-ui', 'sans-serif'],
-        body: ['"Noto Sans"', '"Noto Sans Kannada"', '"Noto Sans Devanagari"', 'system-ui', 'sans-serif'],
+        heading: ['"Anek Latin"', '"Anek Devanagari"', '"Anek Kannada"', 'system-ui', 'sans-serif'],
+        body: ['"Anek Latin"', '"Anek Devanagari"', '"Anek Kannada"', 'system-ui', 'sans-serif'],
+        anek: ['"Anek Latin"', '"Anek Devanagari"', '"Anek Kannada"', 'system-ui', 'sans-serif'],
       },
     },
   },

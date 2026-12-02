@@ -95,3 +95,37 @@ export async function blinkTorch(
     }
   }
 }
+
+
+/**
+ * ONE flashlight at a time. Each alert (and each repeat of an urgent alert) used to open
+ * its own camera stream; when they finished out of order the light could stay on.
+ * Now a new request first stops the running session and waits until it has turned the
+ * light off and released the camera, then starts.
+ */
+let session: { controller: AbortController; done: Promise<boolean> } | null = null;
+
+export async function requestBlink(cycle: TorchBlink[], cycleGapMs: number, timeoutMs: number, signal: AbortSignal): Promise<boolean> {
+  if (session) {
+    session.controller.abort();
+    await session.done.catch(() => false);
+  }
+  if (signal.aborted) return true;
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  signal.addEventListener('abort', stop);
+  const done = blinkTorch(cycle, cycleGapMs, timeoutMs, controller.signal).finally(() => {
+    signal.removeEventListener('abort', stop);
+    if (session?.controller === controller) session = null;
+  });
+  session = { controller, done };
+  return done;
+}
+
+/** Turn the flashlight off now (e.g. "Got it to all"). */
+export async function stopTorch(): Promise<void> {
+  const s = session;
+  if (!s) return;
+  s.controller.abort();
+  await s.done.catch(() => false);
+}

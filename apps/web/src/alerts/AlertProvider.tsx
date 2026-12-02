@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { nextRepeat, patternFor, type AlertSeverity } from '@betaal/core';
 import { sendNtfy } from './ntfy';
 import { cancelSpeech, enqueueSpeech } from './speak';
-import { blinkTorch, probeTorch } from './torch';
+import { playAlarm } from './chime';
+import { probeTorch, requestBlink, stopTorch } from './torch';
 import { vibrateLoop } from './vibrate';
 import type { AlertSettings, AlertSync, BetaalAlert } from './types';
 
@@ -11,7 +12,25 @@ const SEEN_KEY = 'betaal.seenAlerts.v1';
 
 const PRIORITY: Record<AlertSeverity, number> = { critical: 3, warning: 2, success: 1, info: 1 };
 
-const DEFAULT_SETTINGS: AlertSettings = { lang: 'en-IN', silent: false, ntfyTopic: '', torch: 'off' };
+const DEFAULT_SETTINGS: AlertSettings = {
+  lang: 'en-IN',
+  silent: false,
+  ntfyTopic: '',
+  torch: 'off',
+  speakMode: 'heard',
+  sound: true,
+  vibrate: true,
+  torchPref: true,
+  volume: 'normal',
+  quiet: { on: false, start: 22 * 60, end: 6 * 60 },
+};
+
+/** Inside quiet hours (which may wrap past midnight)? */
+export function inQuietHours(q: AlertSettings['quiet'], now = new Date()): boolean {
+  if (!q.on) return false;
+  const m = now.getHours() * 60 + now.getMinutes();
+  return q.start <= q.end ? m >= q.start && m < q.end : m >= q.start || m < q.end;
+}
 
 function loadSettings(): AlertSettings {
   try {
@@ -45,6 +64,10 @@ interface AlertContextValue {
   /** Raise an alert detected on THIS device (also pushes to ntfy). */
   raise: (alert: BetaalAlert) => void;
   acknowledge: (id: string) => void;
+  /** "Got it to all": acknowledge every waiting alert on every device. */
+  acknowledgeAll: () => void;
+  /** Every alert waiting on this device, most urgent first. */
+  queue: BetaalAlert[];
   /** Ask for camera permission and test the torch. Call only from a button tap. */
   enableTorch: () => Promise<boolean>;
 }
@@ -87,16 +110,28 @@ export function AlertProvider({ children, sync }: { children: ReactNode; sync?: 
     const controller = new AbortController();
     running.current.set(alert.id, { controller, repeatTimer: prev?.repeatTimer });
 
-    vibrateLoop(p.vibrate, p.cycleGapMs, p.lightTimeoutMs, controller.signal);
+    // Screen flash is always on (AlertTakeover). Everything else follows this device's choices.
+    const quiet = alert.severity !== 'critical' && inQuietHours(s.quiet);
+    if (s.vibrate) vibrateLoop(p.vibrate, p.cycleGapMs, p.lightTimeoutMs, controller.signal);
 
-    if (s.torch === 'on') {
-      void blinkTorch(p.torch, p.cycleGapMs, p.lightTimeoutMs, controller.signal).then((ok) => {
+    if (s.torch === 'on' && s.torchPref) {
+      void requestBlink(p.torch, p.cycleGapMs, p.lightTimeoutMs, controller.signal).then((ok) => {
         if (!ok) setSettings((cur) => ({ ...cur, torch: 'unavailable' }));
       });
     }
 
-    if (!s.silent && alert.speak !== false) {
-      enqueueSpeech({ id: alert.id, text: alert.message, lang: s.lang, fallbackEn: alert.spokenEn, priority: PRIORITY[alert.severity] });
+    if (!s.silent && !quiet && s.sound) playAlarm(alert.severity, s.volume, controller.signal);
+
+    // `speak` on the alert = "this device heard it" (default true for alerts raised here).
+    const heardHere = alert.speak !== false;
+    const mayTalk = s.speakMode === 'all' || (s.speakMode === 'heard' && heardHere);
+    if (!s.silent && !quiet && mayTalk) {
+      // Let the alarm finish first so the sentence is not drowned out.
+      const delay = s.sound ? (alert.severity === 'critical' ? 1900 : 900) : 0;
+      window.setTimeout(() => {
+        if (controller.signal.aborted) return;
+        enqueueSpeech({ id: alert.id, text: alert.message, lang: s.lang, fallbackEn: alert.spokenEn, priority: PRIORITY[alert.severity] });
+      }, delay);
     }
     if (push && s.ntfyTopic) void sendNtfy(s.ntfyTopic, alert.severity, alert.message);
   }, []);
@@ -117,14 +152,38 @@ export function AlertProvider({ children, sync }: { children: ReactNode; sync?: 
     [fireChannels],
   );
 
+  const queueRef = useRef<BetaalAlert[]>([]);
+  useEffect(() => void (queueRef.current = queue), [queue]);
+  const lastSpokenByGroup = useRef(new Map<string, number>());
+
   const show = useCallback(
     (alert: BetaalAlert, push: boolean) => {
       if (acked.current.has(alert.id) || !markSeen(alert.id)) return;
-      setQueue((q) => [...q, alert].sort((a, b) => PRIORITY[b.severity] - PRIORITY[a.severity] || a.createdAt - b.createdAt));
-      fireChannels(alert, push);
-      scheduleRepeat(alert, push);
+      // Same rule again while its card is still up: merge ("×3") instead of stacking.
+      const same = alert.group ? queueRef.current.find((a) => a.group === alert.group) : undefined;
+      let merged = alert;
+      if (same) {
+        merged = { ...alert, count: (same.count ?? 1) + 1 };
+        acked.current.add(same.id);
+        const r = running.current.get(same.id);
+        r?.controller.abort();
+        if (r?.repeatTimer) window.clearTimeout(r.repeatTimer);
+        running.current.delete(same.id);
+        cancelSpeech(same.id);
+        // The older copy is folded into this card: mark it seen for the whole home.
+        void sync?.acknowledge(same.id, Date.now());
+      }
+      setQueue((q) =>
+        [...q.filter((a) => a.id !== same?.id), merged].sort((a, b) => PRIORITY[b.severity] - PRIORITY[a.severity] || a.createdAt - b.createdAt),
+      );
+      // Speak a merged repeat at most every 30 s.
+      const g = alert.group;
+      const quietRepeat = !!(same && g && Date.now() - (lastSpokenByGroup.current.get(g) ?? 0) < 30_000);
+      if (g && !quietRepeat) lastSpokenByGroup.current.set(g, Date.now());
+      fireChannels(quietRepeat ? { ...merged, speak: false } : merged, push);
+      scheduleRepeat(merged, push);
     },
-    [fireChannels, scheduleRepeat],
+    [fireChannels, scheduleRepeat, sync],
   );
 
   const stop = useCallback((id: string) => {
@@ -136,7 +195,11 @@ export function AlertProvider({ children, sync }: { children: ReactNode; sync?: 
       running.current.delete(id);
     }
     cancelSpeech(id);
-    setQueue((q) => q.filter((a) => a.id !== id));
+    setQueue((q) => {
+      const next = q.filter((a) => a.id !== id);
+      if (next.length === 0) void stopTorch();
+      return next;
+    });
   }, []);
 
   const raise = useCallback((alert: BetaalAlert) => show(alert, true), [show]);
@@ -148,6 +211,14 @@ export function AlertProvider({ children, sync }: { children: ReactNode; sync?: 
     },
     [stop, sync],
   );
+
+  const acknowledgeAll = useCallback(() => {
+    for (const a of queueRef.current) {
+      stop(a.id);
+      void sync?.acknowledge(a.id, Date.now());
+    }
+    void stopTorch();
+  }, [stop, sync]);
 
   useEffect(() => {
     if (!sync) return;
@@ -181,9 +252,11 @@ export function AlertProvider({ children, sync }: { children: ReactNode; sync?: 
       updateSettings,
       raise,
       acknowledge,
+      acknowledgeAll,
+      queue,
       enableTorch,
     }),
-    [queue, settings, updateSettings, raise, acknowledge, enableTorch],
+    [queue, settings, updateSettings, raise, acknowledge, acknowledgeAll, enableTorch],
   );
 
   return <AlertContext.Provider value={value}>{children}</AlertContext.Provider>;

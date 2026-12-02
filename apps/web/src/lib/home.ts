@@ -14,6 +14,8 @@ export interface DeviceRow {
   name: string;
   kind: 'sensor' | 'dashboard';
   last_seen: string;
+  /** devices.alert_prefs (migration 005); `{}` until someone sets it. */
+  alert_prefs?: Record<string, unknown> | null;
 }
 
 /** A device counts as online if it sent a heartbeat in the last 90 s. */
@@ -31,6 +33,38 @@ export async function ensureAnonSession(): Promise<string> {
   const { data: signed, error } = await sb.auth.signInAnonymously();
   if (error || !signed.user) throw new Error(error?.message ?? 'Anonymous sign-in failed. Is it enabled in Supabase Auth settings?');
   return signed.user.id;
+}
+
+/**
+ * The signed-in person's home, or null if they have none yet (a new device: the
+ * dashboard then offers "Sign in with email" or "Start a new home"). Never creates one.
+ */
+export async function findHome(): Promise<string | null> {
+  const sb = supabase();
+  const userId = await ensureAnonSession();
+  const saved = localStorage.getItem(HOME_KEY);
+  if (saved) {
+    const { data } = await sb.from('homes').select('id').eq('id', saved).maybeSingle();
+    if (data) return saved;
+  }
+  const { data: owned } = await sb.from('home_members').select('home_id').eq('user_id', userId).eq('role', 'owner').limit(1).maybeSingle();
+  if (owned?.home_id) {
+    localStorage.setItem(HOME_KEY, owned.home_id as string);
+    return owned.home_id as string;
+  }
+  return null;
+}
+
+export async function createHome(name: string): Promise<string> {
+  await ensureAnonSession();
+  const { data: created, error } = await supabase().rpc('create_home', { home_name: name.trim() || 'My home' });
+  if (error || !created) throw new Error(error?.message ?? 'Could not create a home');
+  localStorage.setItem(HOME_KEY, created as string);
+  return created as string;
+}
+
+export function forgetHome(): void {
+  localStorage.removeItem(HOME_KEY);
 }
 
 /** The owner's home: reuse the saved one, else one we own, else create "My home". */
@@ -146,7 +180,7 @@ export function startHeartbeat(deviceId: string, onStatus?: (s: HeartbeatStatus)
 export async function listDevices(homeId: string): Promise<DeviceRow[]> {
   const { data, error } = await supabase()
     .from('devices')
-    .select('id, name, kind, last_seen')
+    .select('*')
     .eq('home_id', homeId)
     .order('last_seen', { ascending: false });
   if (error) throw new Error(error.message);

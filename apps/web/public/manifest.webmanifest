@@ -1,0 +1,14 @@
+{
+  "name": "Betaal",
+  "short_name": "Betaal",
+  "description": "Your home's friendly ghost listens so you don't have to.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#12133A",
+  "theme_color": "#12133A",
+  "icons": [
+    { "src": "/betaal-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/betaal-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/betaal.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

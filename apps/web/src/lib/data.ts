@@ -3,12 +3,17 @@ import { supabase } from './supabase';
 
 /** Data access for sounds, machines, rules, alerts, events and the home row. All rows are scoped by RLS. */
 
+export interface HomePrefs {
+  quiet?: { on: boolean; start: number; end: number };
+}
+
 export interface HomeRow {
   id: string;
   name: string;
   tariff_per_kwh: number;
   ntfy_topic: string | null;
   lang: Lang;
+  prefs: HomePrefs;
 }
 
 export interface SoundRow {
@@ -20,6 +25,10 @@ export interface SoundRow {
   threshold: number;
   cooldown_ms: number;
   created_at: string;
+  /** Null = every Betaal listens for it (shared sounds). */
+  listen_on?: string[] | null;
+  samples?: number;
+  snoozed_until?: string | null;
 }
 
 export interface MachineRow {
@@ -71,13 +80,18 @@ function fail(error: { message: string } | null): void {
 // ── Home ─────────────────────────────────────────────────────────────────────
 
 export async function getHome(homeId: string): Promise<HomeRow> {
-  const { data, error } = await supabase().from('homes').select('id, name, tariff_per_kwh, ntfy_topic, lang').eq('id', homeId).single();
+  const { data, error } = await supabase().from('homes').select('*').eq('id', homeId).single();
   fail(error);
   const row = data as HomeRow;
-  return { ...row, tariff_per_kwh: Number(row.tariff_per_kwh), lang: (['en', 'hi', 'kn'].includes(row.lang) ? row.lang : 'en') as Lang };
+  return {
+    ...row,
+    tariff_per_kwh: Number(row.tariff_per_kwh),
+    lang: (['en', 'hi', 'kn'].includes(row.lang) ? row.lang : 'en') as Lang,
+    prefs: (row.prefs ?? {}) as HomePrefs,
+  };
 }
 
-export async function updateHome(homeId: string, patch: Partial<Pick<HomeRow, 'name' | 'tariff_per_kwh' | 'ntfy_topic' | 'lang'>>): Promise<void> {
+export async function updateHome(homeId: string, patch: Partial<Pick<HomeRow, 'name' | 'tariff_per_kwh' | 'ntfy_topic' | 'lang' | 'prefs'>>): Promise<void> {
   const { error } = await supabase().from('homes').update(patch).eq('id', homeId);
   fail(error);
 }
@@ -106,7 +120,7 @@ export async function saveSound(row: Omit<SoundRow, 'created_at'>): Promise<void
   fail(error);
 }
 
-export async function updateSound(id: string, patch: Partial<Pick<SoundRow, 'name' | 'threshold'>>): Promise<void> {
+export async function updateSound(id: string, patch: Partial<Pick<SoundRow, 'name' | 'threshold' | 'listen_on' | 'snoozed_until' | 'mean' | 'samples'>>): Promise<void> {
   const { error } = await supabase().from('sounds').update(patch).eq('id', id);
   fail(error);
 }
@@ -121,7 +135,7 @@ export async function saveMachine(row: Omit<MachineRow, 'created_at'>): Promise<
   fail(error);
 }
 
-export async function updateMachine(id: string, patch: Partial<Pick<MachineRow, 'name' | 'rated_watts'>>): Promise<void> {
+export async function updateMachine(id: string, patch: Partial<Pick<MachineRow, 'name' | 'rated_watts' | 'on_threshold' | 'off_threshold'>>): Promise<void> {
   const { error } = await supabase().from('machines').update(patch).eq('id', id);
   fail(error);
 }
@@ -210,9 +224,121 @@ export function startOfMonth(now = Date.now()): number {
   return d.getTime();
 }
 
+/** Events between two times (History page), oldest first. */
+export async function listEventsBetween(homeId: string, fromMs: number, toMs: number): Promise<FullEventRow[]> {
+  const { data, error } = await supabase()
+    .from('events')
+    .select('id, device_id, type, ref_id, state, confidence, ts')
+    .eq('home_id', homeId)
+    .gte('ts', new Date(fromMs).toISOString())
+    .lt('ts', new Date(toMs).toISOString())
+    .order('ts', { ascending: true })
+    .limit(5000);
+  fail(error);
+  return (data ?? []) as FullEventRow[];
+}
+
+export async function listAlertsBetween(homeId: string, fromMs: number, toMs: number): Promise<AlertRow[]> {
+  const { data, error } = await supabase()
+    .from('alerts')
+    .select('*')
+    .eq('home_id', homeId)
+    .gte('ts', new Date(fromMs).toISOString())
+    .lt('ts', new Date(toMs).toISOString())
+    .order('ts', { ascending: true })
+    .limit(2000);
+  fail(error);
+  return (data ?? []) as AlertRow[];
+}
+
+// ── Devices: alert settings, dashboards ─────────────────────────────────────
+
+export async function setDevicePrefs(deviceId: string, prefs: Record<string, unknown>): Promise<void> {
+  const { error } = await supabase().rpc('set_device_prefs', { target_device: deviceId, prefs });
+  fail(error);
+}
+
+const DASH_KEY = 'betaal.dashboardDevice.v1';
+
+/** Register this browser as a dashboard device of the home (once; then reused). */
+export async function registerDashboard(homeId: string): Promise<string> {
+  let id = localStorage.getItem(DASH_KEY);
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem(DASH_KEY, id);
+  }
+  const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
+  const { data, error } = await supabase().rpc('register_dashboard', {
+    target_home: homeId,
+    device_name: mobile ? 'Phone dashboard' : 'Laptop dashboard',
+    client_device: id,
+  });
+  if (error) {
+    // Stale id from another home or account: start over once.
+    if (/already used/.test(error.message)) {
+      localStorage.removeItem(DASH_KEY);
+      return registerDashboard(homeId);
+    }
+    throw new Error(error.message);
+  }
+  return data as string;
+}
+
+export function savedDashboardId(): string | null {
+  return localStorage.getItem(DASH_KEY);
+}
+
+// ── Feedback and negative examples (docs/design/feedback-learning.md) ───────
+
+export interface FeedbackRow {
+  id: string;
+  home_id: string;
+  kind: 'wrong' | 'missed';
+  alert_id: string | null;
+  event_id: string | null;
+  sound_id: string | null;
+  device_id: string | null;
+  created_at: string;
+  handled_at: string | null;
+}
+
+export async function sendFeedback(row: Omit<FeedbackRow, 'created_at' | 'handled_at'>): Promise<void> {
+  const { error } = await supabase().from('feedback').insert(row);
+  fail(error);
+}
+
+export async function listFeedback(homeId: string, sinceMs: number): Promise<FeedbackRow[]> {
+  const { data, error } = await supabase().from('feedback').select('*').eq('home_id', homeId).gte('created_at', new Date(sinceMs).toISOString()).order('created_at', { ascending: false }).limit(200);
+  fail(error);
+  return (data ?? []) as FeedbackRow[];
+}
+
+export async function markFeedbackHandled(id: string): Promise<void> {
+  const { error } = await supabase().from('feedback').update({ handled_at: new Date().toISOString() }).eq('id', id).is('handled_at', null);
+  fail(error);
+}
+
+export interface NegativeRow {
+  id: string;
+  sound_id: string;
+  embedding: number[];
+  created_at: string;
+}
+
+export async function listNegatives(homeId: string): Promise<NegativeRow[]> {
+  const { data, error } = await supabase().from('sound_negatives').select('id, sound_id, embedding, created_at').eq('home_id', homeId).order('created_at').limit(500);
+  fail(error);
+  return (data ?? []) as NegativeRow[];
+}
+
+export async function addNegativeRow(homeId: string, soundId: string, embedding: number[], feedbackId: string): Promise<void> {
+  const { error } = await supabase().from('sound_negatives').insert({ home_id: homeId, sound_id: soundId, embedding, feedback_id: feedbackId });
+  fail(error);
+}
+
 // ── Realtime ─────────────────────────────────────────────────────────────────
 
-type Table = 'sounds' | 'machines' | 'rules' | 'alerts' | 'events' | 'homes';
+type Table = 'sounds' | 'machines' | 'rules' | 'alerts' | 'events' | 'homes' | 'devices' | 'feedback' | 'sound_negatives';
 
 export interface Change<T> {
   type: 'INSERT' | 'UPDATE' | 'DELETE';

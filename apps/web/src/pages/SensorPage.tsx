@@ -8,30 +8,39 @@ import { LANG_NAMES, LangSwitch, useAgo, useDuration, useI18n, VOICE, type Key }
 import { getSpeechStatus, hasVoiceFor, onSpeechStatus, retryBlockedSpeech, unlockSpeech, type SpeechStatus } from '../alerts/speak';
 import { alertText, itemIdOf, severityFor } from '../lib/alertText';
 import {
-  deleteMachine,
-  deleteRule,
-  deleteSound,
+  addNegativeRow,
   getHome,
   listEventsSince,
+  listFeedback,
   listMachines,
+  listNegatives,
   listRules,
   listSounds,
+  markFeedbackHandled,
   saveMachine,
   saveSound,
   startOfToday,
   updateSound,
   watchTable,
+  type FeedbackRow,
   type FullEventRow,
   type HomeRow,
   type MachineRow,
+  type NegativeRow,
   type SoundRow,
   type StoredRule,
 } from '../lib/data';
-import { forgetSensor, joinHome, listDevices, removeDevice, savedSensor, startHeartbeat, type DeviceRow, type HeartbeatStatus, type SensorIdentity } from '../lib/home';
+import { forgetSensor, joinHome, listDevices, savedSensor, startHeartbeat, type DeviceRow, type HeartbeatStatus, type SensorIdentity } from '../lib/home';
 import { clearOutbox, pendingCount, queue, startOutbox } from '../lib/outbox';
 import { supabaseConfigured } from '../lib/supabase';
-import { prototypeFrom, thresholdsFrom, useDetector, type DetectorMachine, type DetectorOutput, type DetectorSound } from '../sensor/useDetector';
+import { AlertPrefsEditor } from '../dash/AlertPrefs';
+import { devicePrefsOf } from '../dash/HomeData';
+import { useTextSize, type TextSize } from '../dash/textSize';
+import { addNegative, raiseThreshold, type Negative } from '../sensor/negatives';
+import { CalibratePanel, Diagnostics, TeachPanel } from '../sensor/panels';
+import { prototypeFrom, useDetector, type DetectorMachine, type DetectorOutput, type DetectorSound } from '../sensor/useDetector';
 import { useEngine, type EngineHit } from '../sensor/useEngine';
+import { Button, Field, haptic, Icon, inputClass, MiniGhost, Segmented, Sheet, useToast } from '../ui';
 import { SetupNeeded } from './SetupNeeded';
 
 const ERR_KEY: Record<string, Key> = {
@@ -43,7 +52,7 @@ const ERR_KEY: Record<string, Key> = {
 };
 
 /**
- * /s: pairs this phone (?pair=CODE), then becomes the sensor screen.
+ * /s: pairs this phone (?pair=CODE), then becomes the Betaal screen.
  * Scanning a new code on an already-paired phone reconnects the same device.
  */
 export default function SensorPage() {
@@ -58,7 +67,6 @@ export default function SensorPage() {
   const [note, setNote] = useState('');
   const autoRepairDone = useRef(false);
 
-  // Already paired and opened from a new QR: reconnect with that code (same device, same name).
   useEffect(() => {
     const pairCode = params.get('pair');
     if (!supabaseConfigured || !identity || !pairCode || autoRepairDone.current) return;
@@ -101,105 +109,123 @@ export default function SensorPage() {
 
   if (!identity) {
     return (
-      <main className="min-h-screen bg-night px-5 py-8 font-body text-mist">
-        <div className="mx-auto flex max-w-md flex-col gap-4">
+      <main className="night-sky min-h-screen px-5 py-8 font-anek text-moon">
+        <form
+          className="mx-auto flex max-w-md flex-col gap-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void pair();
+          }}
+        >
           <div className="flex justify-end">
             <LangSwitch />
           </div>
           <div className="flex justify-center">
-            <Ghost size={120} mood="sleep" />
+            <span className="ghost-bob">
+              <MiniGhost size={110} />
+            </span>
           </div>
-          <h1 className="font-heading text-3xl font-bold text-ghost">{t('makeBetaal')}</h1>
-          <p className="text-ash">{t('pairHelp')}</p>
-          <label className="flex flex-col gap-1">
-            <span className="text-ash">{t('pairingCode')}</span>
+          <h1 className="text-center text-4xl font-extrabold">{t('makeBetaal')}</h1>
+          <p className="text-center text-lg text-haze">{t('pairHelp')}</p>
+          <Field label={t('pairingCode')}>
             <input
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
               maxLength={6}
               autoCapitalize="characters"
-              className="h-14 rounded-xl bg-dusk px-4 font-mono text-3xl tracking-[0.3em] text-mist"
+              className={`${inputClass} h-16 text-center font-mono text-3xl tracking-[0.35em]`}
             />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-ash">{t('phoneName')}</span>
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={t('phoneNamePh')}
-              maxLength={40}
-              className="h-12 rounded-xl bg-dusk px-4 text-mist placeholder:text-ash/60"
-            />
-          </label>
-          <button type="button" disabled={busy || code.trim().length !== 6} onClick={() => void pair()} className="h-14 rounded-xl bg-ghost text-xl font-bold text-night disabled:opacity-40">
-            {busy ? t('pairing') : t('pairBtn')}
-          </button>
+          </Field>
+          <Field label={t('phoneName')}>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('phoneNamePh')} maxLength={40} className={inputClass} />
+          </Field>
+          <Button type="submit" size="xl" loading={busy} disabled={code.trim().length !== 6}>
+            {t('pairBtn')}
+          </Button>
           {error && (
-            <p role="alert" className="rounded-xl bg-sindoor/20 p-3">
+            <p role="alert" className="rounded-xl bg-coral/20 p-3">
               {error}
             </p>
           )}
-        </div>
+          <Link to="/" className="text-center text-haze underline">
+            {t('openDashboard')}
+          </Link>
+        </form>
       </main>
     );
   }
 
-  return <SensorScreen key={identity.deviceId} identity={identity} busy={busy} note={note} onReset={resetLocal} />;
+  return <BetaalScreen key={identity.deviceId} identity={identity} busy={busy} note={note} onReset={resetLocal} />;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-type Panel = 'none' | 'teach' | 'calibrate' | 'settings';
+type Tab = 'listen' | 'sounds' | 'settings';
+type SheetKind = { kind: 'teach' } | { kind: 'more'; sound: SoundRow } | { kind: 'calibrate' } | null;
 
-function SensorScreen({ identity, busy, note, onReset }: { identity: SensorIdentity; busy: boolean; note: string; onReset: () => Promise<void> }) {
+/** Recent detections kept in memory, so a "Wrong?" from any screen can become a negative example. */
+interface Recent {
+  eventId: string;
+  soundId: string;
+  ts: number;
+  emb: Float32Array;
+}
+const RECENT_MAX = 60;
+
+function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdentity; busy: boolean; note: string; onReset: () => Promise<void> }) {
   const { t, lang, setLang } = useI18n();
   const ago = useAgo();
   const dur = useDuration();
+  const { toast } = useToast();
   const { raise, settings, updateSettings, enableTorch } = useAlerts();
 
+  const [tab, setTab] = useState<Tab>('listen');
+  const [sheet, setSheet] = useState<SheetKind>(null);
   const [home, setHome] = useState<HomeRow | null>(null);
   const [allSounds, setAllSounds] = useState<SoundRow[]>([]);
   const [allMachines, setAllMachines] = useState<MachineRow[]>([]);
   const [rules, setRules] = useState<StoredRule[]>([]);
+  const [negRows, setNegRows] = useState<NegativeRow[]>([]);
   const [today, setToday] = useState<FullEventRow[]>([]);
   const [loadError, setLoadError] = useState('');
   const [beat, setBeat] = useState<HeartbeatStatus | null>(null);
   const [pending, setPending] = useState(0);
-  const [panel, setPanel] = useState<Panel>('none');
   const [now, setNow] = useState(Date.now());
-  const [toast, setToast] = useState('');
   const [devices, setDevices] = useState<DeviceRow[]>([]);
   const [speech, setSpeech] = useState<SpeechStatus>(getSpeechStatus);
+  const [size, setSize] = useTextSize();
   useEffect(() => onSpeechStatus(setSpeech), []);
 
   // ── Load + live updates ────────────────────────────────────────────────────
+  const h = identity.homeId;
   const reloadItems = useCallback(async () => {
     try {
-      const [s, m] = await Promise.all([listSounds(identity.homeId), listMachines(identity.homeId)]);
+      const [s, m] = await Promise.all([listSounds(h), listMachines(h)]);
       setAllSounds(s);
       setAllMachines(m);
       setLoadError('');
     } catch (e) {
       setLoadError((e as Error).message);
     }
-  }, [identity.homeId]);
-
+  }, [h]);
   const reloadRules = useCallback(async () => {
     try {
-      setRules(await listRules(identity.homeId));
+      setRules(await listRules(h));
     } catch (e) {
       setLoadError((e as Error).message);
     }
-  }, [identity.homeId]);
+  }, [h]);
+  const reloadNegatives = useCallback(() => listNegatives(h).then(setNegRows).catch(() => {}), [h]);
+  const reloadDevices = useCallback(() => listDevices(h).then(setDevices).catch(() => {}), [h]);
 
   useEffect(() => {
-    const h = identity.homeId;
     getHome(h)
       .then(setHome)
       .catch((e: Error) => setLoadError(e.message));
     void reloadItems();
     void reloadRules();
-    listDevices(h).then(setDevices).catch(() => {});
+    void reloadNegatives();
+    void reloadDevices();
     listEventsSince(h, startOfToday())
       .then((rows) => setToday(rows.filter((r) => r.device_id === identity.deviceId)))
       .catch(() => {});
@@ -207,27 +233,34 @@ function SensorScreen({ identity, busy, note, onReset }: { identity: SensorIdent
       watchTable<SoundRow>(h, 'sounds', () => void reloadItems()),
       watchTable<MachineRow>(h, 'machines', () => void reloadItems()),
       watchTable(h, 'rules', () => void reloadRules()),
+      watchTable(h, 'sound_negatives', () => void reloadNegatives()),
+      watchTable(h, 'devices', () => void reloadDevices()),
       watchTable<HomeRow>(h, 'homes', () => void getHome(h).then(setHome).catch(() => {})),
     ];
-    // Fallback in case a realtime message is missed.
     const poll = window.setInterval(() => {
       void reloadItems();
       void reloadRules();
+      void reloadDevices();
     }, 60_000);
     return () => {
       offs.forEach((off) => off());
       window.clearInterval(poll);
     };
-  }, [identity.homeId, identity.deviceId, reloadItems, reloadRules]);
+  }, [h, identity.deviceId, reloadItems, reloadRules, reloadNegatives, reloadDevices]);
 
-  // The home's alert language and push topic apply to this phone unless it chose its own language.
+  // Home language, push topic and quiet hours; this phone's own alert settings.
   useEffect(() => {
     if (!home) return;
     if (localStorage.getItem('betaal.langManual') !== '1' && home.lang !== lang) setLang(home.lang);
-    updateSettings({ ntfyTopic: home.ntfy_topic ?? '' });
+    updateSettings({ ntfyTopic: home.ntfy_topic ?? '', ...(home.prefs?.quiet ? { quiet: home.prefs.quiet } : {}) });
   }, [home]); // eslint-disable-line react-hooks/exhaustive-deps
+  const me = devices.find((d) => d.id === identity.deviceId);
+  const prefsKey = JSON.stringify(me?.alert_prefs ?? {});
+  useEffect(() => {
+    const p = devicePrefsOf(me, 'sensor');
+    updateSettings({ speakMode: p.speak, sound: p.sound, vibrate: p.vibrate, torchPref: p.torch, volume: p.volume });
+  }, [prefsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Heartbeat + outbox
   useEffect(() => {
     const stopBeat = startHeartbeat(identity.deviceId, setBeat);
     const stopOutbox = startOutbox();
@@ -242,8 +275,13 @@ function SensorScreen({ identity, busy, note, onReset }: { identity: SensorIdent
     };
   }, [identity.deviceId]);
 
-  // ── Derived ────────────────────────────────────────────────────────────────
-  const mySounds = useMemo(() => allSounds.filter((s) => s.device_id === identity.deviceId), [allSounds, identity.deviceId]);
+  // ── What this Betaal listens for: every home sound meant for it (shared sounds) ──
+  const listensHere = useCallback((s: SoundRow) => !s.listen_on || s.listen_on.length === 0 || s.listen_on.includes(identity.deviceId), [identity.deviceId]);
+  const snoozedKey = allSounds
+    .filter((s) => s.snoozed_until && Date.parse(s.snoozed_until) > now)
+    .map((s) => s.id)
+    .join(',');
+  const mySounds = useMemo(() => allSounds.filter(listensHere), [allSounds, listensHere]);
   const myMachines = useMemo(() => allMachines.filter((m) => m.device_id === identity.deviceId), [allMachines, identity.deviceId]);
   const names = useMemo(() => {
     const n: Record<string, string> = {};
@@ -257,15 +295,23 @@ function SensorScreen({ identity, busy, note, onReset }: { identity: SensorIdent
     return rules.map((r) => r.rule).filter((r) => mine.has(itemIdOf(r)));
   }, [rules, mySounds, myMachines]);
 
-  const detSounds = useMemo<DetectorSound[]>(
-    () => mySounds.map((s) => ({ id: s.id, name: s.name, mean: s.mean, threshold: s.threshold, cooldownMs: s.cooldown_ms })),
-    [mySounds],
-  );
+  const negatives = useMemo(() => {
+    const by = new Map<string, Negative[]>();
+    for (const n of negRows) {
+      const list = by.get(n.sound_id) ?? [];
+      by.set(n.sound_id, addNegative(list, { embedding: new Float32Array(n.embedding), addedAt: Date.parse(n.created_at) }));
+    }
+    return by;
+  }, [negRows]);
+
+  const detSounds = useMemo<DetectorSound[]>(() => {
+    const snoozed = new Set(snoozedKey ? snoozedKey.split(',') : []);
+    return mySounds
+      .filter((s) => !snoozed.has(s.id))
+      .map((s) => ({ id: s.id, name: s.name, mean: s.mean, threshold: s.threshold, cooldownMs: s.cooldown_ms, negatives: negatives.get(s.id) }));
+  }, [mySounds, snoozedKey, negatives]);
   const detMachines = useMemo<DetectorMachine[]>(
-    () =>
-      myMachines
-        .filter((m) => m.on_threshold !== null && m.off_threshold !== null)
-        .map((m) => ({ id: m.id, name: m.name, on: m.on_threshold!, off: m.off_threshold! })),
+    () => myMachines.filter((m) => m.on_threshold !== null && m.off_threshold !== null).map((m) => ({ id: m.id, name: m.name, on: m.on_threshold!, off: m.off_threshold! })),
     [myMachines],
   );
 
@@ -301,6 +347,8 @@ function SensorScreen({ identity, busy, note, onReset }: { identity: SensorIdent
           speak: true, // this phone heard it
           spokenEn: alertMessage(alert, rule, namesRef.current, 'en'),
           source: identity.name,
+          group: rule.id,
+          roomId: identity.deviceId,
         });
       }
     },
@@ -308,6 +356,7 @@ function SensorScreen({ identity, busy, note, onReset }: { identity: SensorIdent
   );
 
   const engine = useEngine(identity.deviceId, myRules, onAlerts);
+  const recent = useRef<Recent[]>([]);
 
   const onEvent = useCallback(
     (e: DetectorOutput) => {
@@ -322,21 +371,64 @@ function SensorScreen({ identity, busy, note, onReset }: { identity: SensorIdent
       };
       void queue('events', { ...row, home_id: identity.homeId });
       setToday((prev) => [...prev, row]);
-      engine.feed({ ...e, deviceId: identity.deviceId });
+      if (e.kind === 'sound') {
+        if (e.embedding) recent.current = [...recent.current, { eventId: row.id, soundId: e.soundId, ts: e.ts, emb: e.embedding }].slice(-RECENT_MAX);
+        const { embedding: _e, ...plain } = e;
+        engine.feed({ ...plain, deviceId: identity.deviceId });
+      } else engine.feed({ ...e, deviceId: identity.deviceId });
     },
     [identity.deviceId, identity.homeId, engine],
   );
 
   const det = useDetector(detSounds, detMachines, onEvent);
 
-  // Remote alerts (other phones) and "Got it" from the dashboard
+  // ── Wrong-alert feedback addressed to this Betaal ──────────────────────────
+  const handling = useRef(new Set<string>());
+  const soundsRef = useRef(allSounds);
+  soundsRef.current = allSounds;
+  const handleFeedback = useCallback(
+    async (rows: FeedbackRow[]) => {
+      for (const f of rows) {
+        if (f.handled_at || f.device_id !== identity.deviceId || handling.current.has(f.id)) continue;
+        handling.current.add(f.id);
+        try {
+          if (f.kind === 'wrong' && f.sound_id) {
+            // The detection that fired: by event id, else the last one of that sound before the alert.
+            const hit =
+              recent.current.find((r) => r.eventId === f.event_id) ??
+              [...recent.current].reverse().find((r) => r.soundId === f.sound_id && r.ts <= Date.parse(f.created_at) + 5_000);
+            if (hit) await addNegativeRow(identity.homeId, f.sound_id, Array.from(hit.emb, (v) => Math.round(v * 1e5) / 1e5), f.id);
+            const s = soundsRef.current.find((x) => x.id === f.sound_id);
+            if (s) await updateSound(s.id, { threshold: Math.round(raiseThreshold(s.threshold) * 1000) / 1000 });
+            toast(t('learnedFromWrong', { name: s?.name ?? '' }), { tone: 'info' });
+          }
+          await markFeedbackHandled(f.id);
+        } catch {
+          handling.current.delete(f.id);
+        }
+      }
+    },
+    [identity.deviceId, identity.homeId, toast, t],
+  );
+  useEffect(() => {
+    const load = () => listFeedback(h, Date.now() - 86_400_000).then((rows) => void handleFeedback(rows)).catch(() => {});
+    void load();
+    const off = watchTable<FeedbackRow>(h, 'feedback', (c) => c.row && void handleFeedback([c.row]));
+    const poll = window.setInterval(load, 30_000); // in case a realtime message is missed
+    return () => {
+      off();
+      window.clearInterval(poll);
+    };
+  }, [h, handleFeedback]);
+
+  // Remote alerts (other phones) and "Got it" from anywhere
   const renderRemote = useCallback(
     (row: Parameters<typeof alertText>[0]): BetaalAlert => {
       const { message, subject } = alertText(row, ruleMap, names, lang);
       const mine = row.device_id === identity.deviceId;
       const source = devices.find((d) => d.id === row.device_id)?.name;
       const en = alertText(row, ruleMap, names, 'en').message;
-      return { id: row.id, severity: row.severity, message, subject, createdAt: Date.parse(row.ts), speak: mine, spokenEn: en, source };
+      return { id: row.id, severity: row.severity, message, subject, createdAt: Date.parse(row.ts), speak: mine, spokenEn: en, source, group: row.rule_id ?? undefined, roomId: row.device_id ?? undefined };
     },
     [ruleMap, names, lang, identity.deviceId, devices],
   );
@@ -392,7 +484,7 @@ function SensorScreen({ identity, busy, note, onReset }: { identity: SensorIdent
     return () => battery?.removeEventListener('chargingchange', update);
   }, []);
 
-  // ── Today per item ─────────────────────────────────────────────────────────
+  // ── Today ──────────────────────────────────────────────────────────────────
   const soundStats = useMemo(() => {
     const out: Record<string, { count: number; last: number | null }> = {};
     for (const e of today) {
@@ -415,607 +507,338 @@ function SensorScreen({ identity, busy, note, onReset }: { identity: SensorIdent
 
   const heardRecently = det.lastHeard && now - det.lastHeard.at < 4_000 ? det.lastHeard : null;
   const removed = beat !== null && !beat.ok && beat.lost;
+  const micMessage = det.error === 'mic-denied' ? t('micDenied') : det.error === 'no-mic' ? t('noMic') : det.error ? t('micError', { msg: det.error }) : '';
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 6_000);
+  const start = async () => {
+    // Inside the tap: lets this phone speak later alerts without a tap (Android Chrome rule).
+    unlockSpeech(t('voiceHello'), VOICE[lang]);
+    await det.start();
   };
-
-  const changeSensitivity = async (s: SoundRow, delta: number) => {
-    const threshold = Math.round(Math.min(0.97, Math.max(0.5, s.threshold + delta)) * 1000) / 1000;
-    setAllSounds((prev) => prev.map((x) => (x.id === s.id ? { ...x, threshold } : x)));
-    try {
-      await updateSound(s.id, { threshold });
-    } catch (e) {
-      showToast(t('saveFailed', { msg: (e as Error).message }));
-    }
+  const openSheet = async (s: Exclude<SheetKind, null>) => {
+    haptic();
+    if (!listening) await start();
+    setSheet(s);
   };
-
-  const removeItem = async (id: string, kind: 'sound' | 'machine') => {
-    try {
-      for (const r of rules) if (itemIdOf(r.rule) === id) await deleteRule(r.rule.id);
-      if (kind === 'sound') await deleteSound(id);
-      else {
-        await deleteMachine(id);
-        det.resetMachine(id);
-      }
-      await reloadItems();
-      await reloadRules();
-    } catch (e) {
-      showToast(t('saveFailed', { msg: (e as Error).message }));
-    }
-  };
-
-  const micMessage =
-    det.error === 'mic-denied' ? t('micDenied') : det.error === 'no-mic' ? t('noMic') : det.error ? t('micError', { msg: det.error }) : '';
 
   if (removed) {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center gap-6 bg-night px-5 text-center font-body text-mist">
+      <main className="night-sky flex min-h-screen flex-col items-center justify-center gap-6 px-5 text-center font-anek text-moon">
         <Ghost size={120} mood="sleep" />
-        <p className="font-heading text-5xl font-bold text-sindoor">{t('removedTitle')}</p>
-        <p className="max-w-sm text-ash">{t('removedHelp')}</p>
-        <button type="button" onClick={() => void onReset()} className="h-14 rounded-xl bg-ghost px-6 text-lg font-bold text-night">
+        <p className="text-5xl font-extrabold text-coral">{t('removedTitle')}</p>
+        <p className="max-w-sm text-lg text-haze">{t('removedHelp')}</p>
+        <Button size="lg" onClick={() => void onReset()}>
           {t('pairAgain')}
-        </button>
+        </Button>
       </main>
     );
   }
 
-  const hasItems = mySounds.length + myMachines.length > 0;
+  const running = myMachines.filter((m) => machineState(m).state === 'RUNNING');
+  const mood: 'alarm' | 'lit' | 'dim' | 'asleep' = !listening ? 'asleep' : heardRecently ? 'lit' : running.length ? 'lit' : 'dim';
 
   return (
-    <main className="min-h-screen bg-night px-4 pb-10 pt-4 font-body text-mist">
-      <div className="mx-auto flex max-w-xl flex-col gap-4">
+    <main className="night-sky min-h-screen font-anek text-moon">
+      <div className="mx-auto flex max-w-xl flex-col gap-4 px-4 pb-32 pt-4">
         <header className="flex items-center justify-between gap-2">
-          <p className="text-lg font-bold text-ash">{identity.name}</p>
-          <button
-            type="button"
-            onClick={() => setPanel(panel === 'settings' ? 'none' : 'settings')}
-            aria-expanded={panel === 'settings'}
-            className="h-11 rounded-xl border border-ash/40 px-4 text-ash"
-          >
-            ⚙ {t('settings')}
-          </button>
+          <div className="flex items-center gap-2">
+            <MiniGhost size={30} />
+            <div>
+              <p className="text-lg font-extrabold leading-tight">{identity.name}</p>
+              <p className="text-sm text-haze">{home?.name ?? ''}</p>
+            </div>
+          </div>
+          <p className={`flex items-center gap-1 text-sm font-bold ${pending > 0 ? 'text-lamp' : beat?.ok ? 'text-mint' : 'text-haze'}`}>
+            {pending > 0 ? t('waitingSync', { n: pending }) : beat?.ok ? `● ${t('connectedShort')}` : '…'}
+          </p>
         </header>
 
-        {/* Banners */}
+        {/* Banners: only what needs action */}
         {listening && wakeLost && (
-          <button type="button" onClick={() => void acquireWake()} className="rounded-xl bg-diya p-3 text-left font-bold text-night">
+          <button type="button" onClick={() => void acquireWake()} className="press rounded-2xl bg-lamp p-3 text-left font-bold text-sky">
             ⚠ {t('wakeLost')}
           </button>
         )}
-        {charging === false && <p className="rounded-xl bg-diya/20 p-3 font-bold text-diya">🔌 {t('notCharging')}</p>}
-        {speech === 'blocked' && !settings.silent && (
-          <button type="button" onClick={() => retryBlockedSpeech(VOICE[lang])} className="rounded-xl bg-sindoor p-3 text-left font-bold text-night">
+        {charging === false && <p className="rounded-2xl bg-lamp/20 p-3 font-bold text-lamp">🔌 {t('notCharging')}</p>}
+        {speech === 'blocked' && (
+          <button type="button" onClick={() => retryBlockedSpeech(VOICE[lang])} className="press rounded-2xl bg-coral p-3 text-left font-bold text-sky">
             {t('voiceBlocked')}
           </button>
         )}
-        {beat && !beat.ok && <p className="rounded-xl bg-sindoor/20 p-3 font-bold">⚠ {t('heartbeatFail', { msg: beat.message })}</p>}
+        {beat && !beat.ok && <p className="rounded-2xl bg-coral/20 p-3 font-bold">⚠ {t('heartbeatFail', { msg: beat.message })}</p>}
         {(note || busy) && (
-          <p role="status" className="rounded-xl bg-dusk px-4 py-2 font-bold text-jade">
+          <p role="status" className="rounded-2xl bg-card px-4 py-2 font-bold text-mint">
             {busy ? t('reconnecting') : note}
           </p>
         )}
-        {toast && (
-          <p role="status" className="rounded-xl bg-jade/20 p-3 font-bold text-jade">
-            {toast}
-          </p>
+        {loadError && <p className="rounded-2xl bg-coral/20 p-3">{loadError}</p>}
+
+        {tab === 'listen' && (
+          <>
+            {/* The room: this Betaal's window */}
+            <section aria-live="polite" className="flex flex-col items-center gap-4 pt-2 text-center">
+              <div
+                className={`relative flex aspect-[4/3] w-full max-w-sm items-center justify-center overflow-hidden rounded-[2rem] border-[10px] border-wall transition-colors duration-500 ${
+                  mood === 'lit' ? 'window-glow bg-lamp' : mood === 'dim' ? 'bg-room' : 'bg-deep'
+                }`}
+              >
+                <span aria-hidden="true" className="absolute inset-y-0 left-1/2 w-2 -translate-x-1/2 bg-wall/50" />
+                <span aria-hidden="true" className="absolute inset-x-0 top-1/2 h-2 -translate-y-1/2 bg-wall/50" />
+                {listening && (
+                  <span aria-hidden="true" className="absolute bottom-3 left-1/2 flex h-10 -translate-x-1/2 items-end gap-1.5">
+                    {[0.6, 0.9, 1, 0.9, 0.6].map((f, i) => (
+                      <span key={i} className={`w-2 rounded-full transition-[height] duration-150 ${mood === 'lit' ? 'bg-sky/60' : 'bg-mint'}`} style={{ height: `${Math.max(6, Math.min(40, det.level * 60 * f))}px` }} />
+                    ))}
+                  </span>
+                )}
+                <span className={`relative ${heardRecently ? 'pop-in' : ''}`}>
+                  <Ghost size={150} mood={heardRecently ? 'heard' : listening ? 'awake' : 'sleep'} />
+                </span>
+              </div>
+              <p className={`text-5xl font-extrabold leading-tight ${heardRecently ? 'text-lamp' : listening ? 'text-mint' : 'text-haze'}`}>
+                {listening ? (heardRecently ? t('heard', { name: names[heardRecently.id] ?? '' }) : t('listening')) : t('paused')}
+              </p>
+              {listening && !det.bgReady && <p className="text-lg text-haze">{t('learningRoom')}</p>}
+              {det.modelState === 'loading' && <p className="text-lg text-haze">{t('loadingModel', { pct: Math.round((det.modelProgress ?? 0) * 100) })}</p>}
+              {det.modelState === 'error' && <p className="rounded-2xl bg-coral/20 p-3">{t('modelFailed', { msg: det.modelError ?? '' })}</p>}
+              {micMessage && (
+                <p role="alert" className="rounded-2xl bg-coral/20 p-3">
+                  {micMessage}
+                </p>
+              )}
+              {listening ? (
+                <Button variant="secondary" size="lg" icon={<Icon name="moon" />} onClick={det.stop}>
+                  {t('stopListening')}
+                </Button>
+              ) : (
+                <Button size="xl" className="w-full max-w-sm" loading={det.status === 'starting'} disabled={det.modelState !== 'ready'} icon={<Icon name="mic" />} onClick={() => void start()}>
+                  {t('startListening')}
+                </Button>
+              )}
+              {listening && <p className="max-w-sm text-sm text-haze">{t('keepOpen')}</p>}
+            </section>
+
+            <section className="flex flex-col gap-2" aria-label={t('todayHere')}>
+              <h2 className="text-lg font-bold text-haze">{t('todayHere')}</h2>
+              {mySounds.length + myMachines.length === 0 ? (
+                <button type="button" onClick={() => setTab('sounds')} className="press rounded-2xl bg-card p-4 text-left text-lg">
+                  {t('nothingTaught')} <span className="font-bold text-lamp">→</span>
+                </button>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {mySounds.map((s) => {
+                    const snoozed = s.snoozed_until && Date.parse(s.snoozed_until) > now;
+                    return (
+                      <span key={s.id} className={`rounded-full px-4 py-2 text-lg font-semibold ${heardRecently?.id === s.id ? 'bg-lamp text-sky' : 'bg-card'}`}>
+                        {snoozed ? '💤' : '🔔'} {s.name} · {soundStats[s.id]?.count ?? 0}
+                      </span>
+                    );
+                  })}
+                  {myMachines.map((m) => {
+                    const st = machineState(m);
+                    return (
+                      <span key={m.id} className={`rounded-full px-4 py-2 text-lg font-semibold ${st.state === 'RUNNING' ? 'bg-lamp text-sky' : 'bg-card'}`}>
+                        ⚙ {m.name} · {st.state === 'RUNNING' ? (st.since ? dur(now - st.since) : t('runningShort')) : t('restingShort')}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </>
         )}
-        {loadError && <p className="rounded-xl bg-sindoor/20 p-3">{loadError}</p>}
 
-        {/* Big status */}
-        <section className="flex flex-col items-center gap-2 py-4 text-center" aria-live="polite">
-          <Ghost size={170} mood={heardRecently ? 'heard' : listening ? 'awake' : 'sleep'} />
-          <p className={`font-heading text-6xl font-bold ${listening ? 'text-ghost' : 'text-ash'}`}>
-            {listening ? (heardRecently ? t('heard', { name: names[heardRecently.id] ?? '' }) : t('listening')) : t('paused')}
-          </p>
-          {listening && !det.bgReady && <p className="text-ash">{t('learningRoom')}</p>}
-          {listening && (
-            <div className="h-2 w-48 overflow-hidden rounded-full bg-dusk" aria-hidden="true">
-              <div className="h-full bg-ghost transition-[width] duration-200" style={{ width: `${Math.round(det.level * 100)}%` }} />
+        {tab === 'sounds' && (
+          <section className="flex flex-col gap-4">
+            <div className="grid grid-cols-2 gap-3">
+              <button type="button" onClick={() => void openSheet({ kind: 'teach' })} className="press flex flex-col items-center gap-2 rounded-3xl bg-lamp p-5 text-sky">
+                <Icon name="mic" size={36} />
+                <span className="text-xl font-extrabold">{t('teachSound')}</span>
+              </button>
+              <button type="button" onClick={() => void openSheet({ kind: 'calibrate' })} className="press flex flex-col items-center gap-2 rounded-3xl bg-card p-5">
+                <Icon name="machine" size={36} className="text-lamp" />
+                <span className="text-xl font-extrabold">{t('watchMachine')}</span>
+              </button>
             </div>
-          )}
-          {det.modelState === 'loading' && <p className="text-ash">{t('loadingModel', { pct: Math.round((det.modelProgress ?? 0) * 100) })}</p>}
-          {det.modelState === 'error' && <p className="rounded-xl bg-sindoor/20 p-3">{t('modelFailed', { msg: det.modelError ?? '' })}</p>}
-          {micMessage && (
-            <p role="alert" className="rounded-xl bg-sindoor/20 p-3">
-              {micMessage}
-            </p>
-          )}
-          {listening ? (
-            <button type="button" onClick={det.stop} className="mt-2 h-12 rounded-xl border-2 border-ash px-6 text-lg font-bold text-ash">
-              {t('stopListening')}
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={det.modelState !== 'ready' || det.status === 'starting'}
-              onClick={() => {
-                // Inside the tap: lets this phone speak later alerts without a tap (Android Chrome rule).
-                unlockSpeech(t('voiceHello'), VOICE[lang]);
-                void det.start();
-              }}
-              className="mt-2 h-16 w-full max-w-sm rounded-2xl bg-ghost text-2xl font-bold text-night disabled:opacity-40"
-            >
-              {det.status === 'starting' ? t('starting') : t('startListening')}
-            </button>
-          )}
-          {listening && <p className="max-w-sm text-sm text-ash">{t('keepOpen')}</p>}
-        </section>
-
-        {/* Items */}
-        <section className="flex flex-col gap-3">
-          {!hasItems && <p className="rounded-2xl bg-dusk p-4 text-ash">{t('nothingTaught')}</p>}
-          {mySounds.map((s) => {
-            const st = soundStats[s.id];
-            const sim = det.sims[s.id];
-            const isHeard = heardRecently?.id === s.id;
-            return (
-              <article key={s.id} className={`rounded-2xl p-4 transition-colors ${isHeard ? 'bg-ghost/25' : 'bg-dusk'}`}>
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-2xl font-bold">🔔 {s.name}</h3>
-                    <p className="text-ash">
-                      {st?.last ? t('lastHeard', { ago: ago(st.last, now) }) : t('neverHeard')} · {t('heardToday', { n: st?.count ?? 0 })}
-                    </p>
-                  </div>
+            <p className="text-base text-haze">{t('sharedSoundsHint')}</p>
+            {mySounds.length === 0 && <p className="rounded-2xl bg-card p-4 text-lg text-haze">{t('teachHowTo')}</p>}
+            {mySounds.map((s) => {
+              const st = soundStats[s.id];
+              const sim = det.sims[s.id];
+              const taughtElsewhere = s.device_id && s.device_id !== identity.deviceId ? devices.find((d) => d.id === s.device_id)?.name : null;
+              return (
+                <article key={s.id} className={`flex flex-col gap-2 rounded-3xl p-4 transition-colors ${heardRecently?.id === s.id ? 'bg-lamp/25' : 'bg-card'}`}>
+                  <h3 className="text-2xl font-bold leading-tight">🔔 {s.name}</h3>
+                  <p className="text-haze">
+                    {st?.last ? t('lastHeard', { ago: ago(st.last, now) }) : t('neverHeard')} · {t('heardToday', { n: st?.count ?? 0 })}
+                  </p>
+                  {taughtElsewhere && <p className="text-sm text-mint">{t('learnedFrom', { name: taughtElsewhere })}</p>}
+                  <Button size="sm" variant="secondary" className="self-start" icon={<Icon name="plus" size={18} />} onClick={() => void openSheet({ kind: 'more', sound: s })}>
+                    {t('addSample')}
+                  </Button>
                   {listening && sim !== undefined && (
-                    <span className="whitespace-nowrap text-sm text-ash">{t('match', { pct: Math.max(0, Math.round(sim * 100)) })}</span>
+                    <div className="relative h-2.5 rounded-full bg-sky" aria-hidden="true">
+                      <div className="h-full rounded-full bg-mint/80 transition-[width] duration-150" style={{ width: `${Math.max(0, Math.min(100, sim * 100))}%` }} />
+                      <div className="absolute top-[-4px] h-[18px] w-[3px] bg-lamp" style={{ left: `${s.threshold * 100}%` }} />
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+            {myMachines.map((m) => {
+              const st = machineState(m);
+              const run = st.state === 'RUNNING';
+              return (
+                <article key={m.id} className="flex items-center gap-3 rounded-3xl bg-card p-4">
+                  <h3 className="min-w-0 flex-1 truncate text-2xl font-bold">⚙ {m.name}</h3>
+                  <span className={`whitespace-nowrap rounded-full px-3 py-1 text-lg font-bold ${run ? 'bg-lamp text-sky' : 'bg-sky text-haze'}`}>
+                    {run ? t('runningShort') : t('restingShort')}
+                    {st.since ? ` · ${dur(now - st.since)}` : ''}
+                  </span>
+                </article>
+              );
+            })}
+            <p className="text-sm text-haze">{t('manageOnDashboard')}</p>
+          </section>
+        )}
+
+        {tab === 'settings' && (
+          <section className="flex flex-col gap-5">
+            <div className="flex flex-col gap-2 rounded-3xl bg-card p-5">
+              <p className="text-lg font-semibold">{t('language')}</p>
+              <LangSwitch />
+              <p className="mt-2 text-lg font-semibold">{t('textSize')}</p>
+              <Segmented<TextSize>
+                label={t('textSize')}
+                value={size}
+                onChange={setSize}
+                options={[
+                  { value: 'normal', label: 'A' },
+                  { value: 'large', label: 'A+' },
+                  { value: 'huge', label: 'A++' },
+                ]}
+              />
+            </div>
+            {me && (
+              <div className="flex flex-col gap-3 rounded-3xl bg-card p-5">
+                <h2 className="text-xl font-bold">{t('alertsOnThisPhone')}</h2>
+                <AlertPrefsEditor device={me} onSaved={() => void reloadDevices()} />
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-sky p-3">
+                  <span className="font-semibold">{t('flashlight')}</span>
+                  {settings.torch === 'on' ? (
+                    <span className="font-bold text-mint">{t('torchOn')}</span>
+                  ) : settings.torch === 'unavailable' ? (
+                    <span className="text-haze">{t('torchUnavailable')}</span>
+                  ) : (
+                    <Button size="sm" variant="secondary" onClick={() => void enableTorch()}>
+                      {t('enableTorch')}
+                    </Button>
                   )}
                 </div>
-                {listening && sim !== undefined && (
-                  <div className="relative mt-2 h-2 rounded-full bg-night" aria-hidden="true">
-                    <div className="h-full rounded-full bg-ghost/70" style={{ width: `${Math.max(0, Math.min(100, sim * 100))}%` }} />
-                    <div className="absolute top-[-3px] h-[14px] w-[3px] bg-diya" style={{ left: `${s.threshold * 100}%` }} />
-                  </div>
-                )}
-                <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-                  <span className="text-ash">{t('sensitivity')}:</span>
-                  <button type="button" onClick={() => void changeSensitivity(s, -0.02)} className="h-11 rounded-lg border border-ash/40 px-3">
-                    {t('moreSensitive')}
-                  </button>
-                  <button type="button" onClick={() => void changeSensitivity(s, 0.02)} className="h-11 rounded-lg border border-ash/40 px-3">
-                    {t('lessSensitive')}
-                  </button>
-                  <ConfirmDelete label={t('confirmDeleteItem', { name: s.name })} onConfirm={() => void removeItem(s.id, 'sound')} />
-                </div>
-              </article>
-            );
-          })}
-          {myMachines.map((m) => {
-            const st = machineState(m);
-            const run = st.state === 'RUNNING';
-            return (
-              <article key={m.id} className="rounded-2xl bg-dusk p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="text-2xl font-bold">⚙ {m.name}</h3>
-                  <span className={`whitespace-nowrap rounded-full px-3 py-1 text-lg font-bold ${run ? 'bg-diya text-night' : 'bg-night text-ash'}`}>
-                    {run ? `▶ ${t('running')}` : `■ ${t('idle')}`}
-                  </span>
-                </div>
-                {st.since && <p className="text-ash">{t('forDuration', { d: dur(now - st.since) })}</p>}
-                <div className="mt-2 flex justify-end">
-                  <ConfirmDelete label={t('confirmDeleteItem', { name: m.name })} onConfirm={() => void removeItem(m.id, 'machine')} />
-                </div>
-              </article>
-            );
-          })}
-        </section>
+              </div>
+            )}
+            <div className="flex flex-col gap-2 rounded-3xl bg-card p-5">
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-semibold">
+                  {t('voiceTitle')}: <span className={speech === 'ready' ? 'text-mint' : speech === 'blocked' ? 'text-coral' : 'text-haze'}>{t(`voice_${speech}` as Key)}</span>
+                </span>
+                <Button size="sm" variant="secondary" onClick={() => unlockSpeech(t('voiceHello'), VOICE[lang])}>
+                  {t('testVoice')}
+                </Button>
+              </div>
+              {!hasVoiceFor(VOICE[lang]) && lang !== 'en' && <p className="text-sm text-lamp">{t('noVoiceForLang', { lang: LANG_NAMES[lang] })}</p>}
+              <Button
+                variant="moon"
+                icon={<Icon name="bell" size={20} />}
+                onClick={() => {
+                  unlockSpeech(' ', VOICE[lang]);
+                  raise({ id: crypto.randomUUID(), severity: 'warning', message: t('testAlertMsg'), subject: 'Betaal', createdAt: Date.now(), source: identity.name, roomId: identity.deviceId });
+                }}
+              >
+                {t('testAlert')}
+              </Button>
+              {listening && <p className="font-mono text-xs text-haze">{t('perfLine', { ms: det.perf.ms, dropped: det.perf.dropped })}</p>}
+            </div>
+            <div className="rounded-3xl bg-card p-5">
+              <Diagnostics identity={identity} beat={beat} pending={pending} onReset={onReset} />
+            </div>
+            <nav className="flex justify-center gap-4 text-haze">
+              <Link to="/dashboard" className="underline">
+                {t('openDashboard')}
+              </Link>
+              <Link to="/spike" className="underline">
+                {t('testPage')}
+              </Link>
+            </nav>
+            <p className="text-center text-xs text-haze/60">Build {__BUILD_ID__}</p>
+          </section>
+        )}
+      </div>
 
-        {/* Actions */}
-        <section className="grid grid-cols-2 gap-3">
+      <nav aria-label={t('mainNav')} className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-wall bg-deep/95 px-2 pb-[max(env(safe-area-inset-bottom),10px)] pt-1.5 backdrop-blur">
+        {(
+          [
+            ['listen', 'wave', 'tabListen'],
+            ['sounds', 'bell', 'tabTeach'],
+            ['settings', 'settings', 'navSettings'],
+          ] as const
+        ).map(([id, icon, key]) => (
           <button
+            key={id}
             type="button"
-            onClick={() => setPanel('teach')}
-            disabled={!listening}
-            className="h-16 rounded-2xl border-2 border-ghost text-lg font-bold text-ghost disabled:opacity-40"
+            aria-current={tab === id ? 'page' : undefined}
+            onClick={() => {
+              haptic();
+              setTab(id);
+              window.scrollTo({ top: 0 });
+            }}
+            className={`press flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-sm font-bold ${tab === id ? 'text-lamp' : 'text-haze'}`}
           >
-            🎙 {t('teachSound')}
+            <Icon name={icon} size={28} />
+            {t(key)}
           </button>
-          <button
-            type="button"
-            onClick={() => setPanel('calibrate')}
-            disabled={!listening}
-            className="h-16 rounded-2xl border-2 border-ghost text-lg font-bold text-ghost disabled:opacity-40"
-          >
-            📳 {t('calibrateMachine')}
-          </button>
-          {!listening && <p className="col-span-2 text-center text-sm text-ash">{t('needListening')}</p>}
-        </section>
+        ))}
+      </nav>
 
-        {panel === 'teach' && (
+      <Sheet open={sheet?.kind === 'teach' || sheet?.kind === 'more'} onClose={() => setSheet(null)} title={sheet?.kind === 'more' ? t('addSampleTo', { name: sheet.sound.name }) : t('teachTitle')}>
+        {(sheet?.kind === 'teach' || sheet?.kind === 'more') && (
           <TeachPanel
+            key={sheet.kind === 'more' ? sheet.sound.id : 'new'}
             capture={det.captureSample}
-            onClose={() => setPanel('none')}
+            existingName={sheet.kind === 'more' ? sheet.sound.name : undefined}
             onSave={async (soundName, samples) => {
-              const { mean, threshold } = prototypeFrom(samples);
-              await saveSound({
-                id: crypto.randomUUID(),
-                home_id: identity.homeId,
-                device_id: identity.deviceId,
-                name: soundName,
-                mean,
-                threshold,
-                cooldown_ms: 3000,
-              });
+              if (sheet.kind === 'more') {
+                const s = sheet.sound;
+                const n = s.samples ?? 3;
+                const mean = s.mean.map((v, i) => Math.round(((v * n + samples.reduce((acc, e) => acc + (e[i] ?? 0), 0)) / (n + samples.length)) * 1e5) / 1e5);
+                await updateSound(s.id, { mean, samples: n + samples.length });
+                toast(t('sampleAdded', { name: s.name }));
+              } else {
+                const { mean, threshold } = prototypeFrom(samples);
+                await saveSound({ id: crypto.randomUUID(), home_id: identity.homeId, device_id: identity.deviceId, name: soundName, mean, threshold, cooldown_ms: 3000, samples: samples.length });
+                toast(t('teachSaved', { name: soundName }));
+              }
               await reloadItems();
-              setPanel('none');
-              showToast(t('teachSaved', { name: soundName }));
+              setSheet(null);
             }}
           />
         )}
-        {panel === 'calibrate' && (
+      </Sheet>
+      <Sheet open={sheet?.kind === 'calibrate'} onClose={() => setSheet(null)} title={t('calibTitle')}>
+        {sheet?.kind === 'calibrate' && (
           <CalibratePanel
             motion={det.motion}
             rms={det.rms}
             startMotion={det.startMotion}
             measure={det.captureVibration}
-            onClose={() => setPanel('none')}
             onSave={async (machineName, th) => {
-              await saveMachine({
-                id: crypto.randomUUID(),
-                home_id: identity.homeId,
-                device_id: identity.deviceId,
-                name: machineName,
-                rated_watts: null,
-                on_threshold: th.on,
-                off_threshold: th.off,
-              });
+              await saveMachine({ id: crypto.randomUUID(), home_id: identity.homeId, device_id: identity.deviceId, name: machineName, rated_watts: null, on_threshold: th.on, off_threshold: th.off });
               await reloadItems();
-              setPanel('none');
-              showToast(t('calibSaved', { name: machineName }));
+              setSheet(null);
+              toast(t('calibSaved', { name: machineName }));
             }}
           />
         )}
-        {panel === 'settings' && (
-          <section className="flex flex-col gap-4 rounded-2xl bg-dusk p-4">
-            <h2 className="text-xl font-bold">{t('settings')}</h2>
-            <div className="flex flex-col gap-1">
-              <span className="text-ash">{t('language')}</span>
-              <LangSwitch />
-            </div>
-            <label className="flex items-center justify-between gap-3">
-              <span>
-                <span className="block font-bold">{t('silentMode')}</span>
-                <span className="text-sm text-ash">{t('silentHelp')}</span>
-              </span>
-              <input type="checkbox" className="h-7 w-7" checked={settings.silent} onChange={(e) => updateSettings({ silent: e.target.checked })} />
-            </label>
-            <div className="flex items-center justify-between gap-3">
-              <span className="font-bold">{t('flashlight')}</span>
-              {settings.torch === 'on' ? (
-                <span className="font-bold text-jade">{t('torchOn')}</span>
-              ) : settings.torch === 'unavailable' ? (
-                <span className="text-ash">{t('torchUnavailable')}</span>
-              ) : (
-                <button type="button" onClick={() => void enableTorch()} className="h-11 rounded-lg border border-ghost px-4 font-bold text-ghost">
-                  {t('enableTorch')}
-                </button>
-              )}
-            </div>
-            <div className="flex flex-col gap-2 rounded-xl bg-night p-3">
-              <div className="flex items-center justify-between gap-3">
-                <span className="font-bold">
-                  {t('voiceTitle')}: <span className={speech === 'ready' ? 'text-jade' : speech === 'blocked' ? 'text-sindoor' : 'text-ash'}>{t(`voice_${speech}` as Key)}</span>
-                </span>
-                <button type="button" onClick={() => unlockSpeech(t('voiceHello'), VOICE[lang])} className="h-11 rounded-lg border border-ghost px-3 font-bold text-ghost">
-                  {t('testVoice')}
-                </button>
-              </div>
-              {!hasVoiceFor(VOICE[lang]) && lang !== 'en' && <p className="text-sm text-diya">{t('noVoiceForLang', { lang: LANG_NAMES[lang] })}</p>}
-              <p className="text-sm text-ash">{t('voiceOnlyHere')}</p>
-              {listening && <p className="font-mono text-xs text-ash">{t('perfLine', { ms: det.perf.ms, dropped: det.perf.dropped })}</p>}
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                unlockSpeech(' ', VOICE[lang]);
-                raise({ id: crypto.randomUUID(), severity: 'warning', message: t('testAlertMsg'), subject: 'Betaal', createdAt: Date.now(), source: identity.name });
-              }}
-              className="h-12 rounded-xl border border-ash/40 font-bold"
-            >
-              {t('testAlert')}
-            </button>
-            <Diagnostics identity={identity} beat={beat} pending={pending} onReset={onReset} />
-          </section>
-        )}
-
-        <p className="text-center text-sm text-ash">
-          {pending > 0 ? <span className="font-bold text-diya">{t('waitingSync', { n: pending })}</span> : t('synced')}
-          {' · '}
-          {beat?.ok ? t('heartbeatOk', { time: new Date(beat.at).toLocaleTimeString() }) : '…'}
-        </p>
-        <nav className="flex justify-center gap-4 text-sm text-ash">
-          <Link to="/dashboard" className="underline">
-            {t('openDashboard')}
-          </Link>
-          <Link to="/spike" className="underline">
-            {t('testPage')}
-          </Link>
-        </nav>
-        <p className="text-center text-xs text-ash/60">Build {__BUILD_ID__}</p>
-      </div>
+      </Sheet>
     </main>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-
-function ConfirmDelete({ label, onConfirm }: { label: string; onConfirm: () => void }) {
-  const { t } = useI18n();
-  const [ask, setAsk] = useState(false);
-  if (!ask)
-    return (
-      <button type="button" onClick={() => setAsk(true)} className="ml-auto h-11 px-2 text-ash underline">
-        {t('delete')}
-      </button>
-    );
-  return (
-    <span className="ml-auto flex flex-wrap items-center gap-2">
-      <span className="text-sm">{label}</span>
-      <button type="button" onClick={onConfirm} className="h-11 rounded-lg bg-sindoor px-3 font-bold text-night">
-        {t('delete')}
-      </button>
-      <button type="button" onClick={() => setAsk(false)} className="h-11 rounded-lg border border-ash px-3">
-        {t('cancel')}
-      </button>
-    </span>
-  );
-}
-
-function TeachPanel({
-  capture,
-  onClose,
-  onSave,
-}: {
-  capture: () => Promise<Float32Array | null>;
-  onClose: () => void;
-  onSave: (name: string, samples: Float32Array[]) => Promise<void>;
-}) {
-  const { t } = useI18n();
-  const [name, setName] = useState('');
-  const [samples, setSamples] = useState<Float32Array[]>([]);
-  const [recording, setRecording] = useState(false);
-  const [msg, setMsg] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  const record = async () => {
-    setRecording(true);
-    setMsg('');
-    const emb = await capture();
-    setRecording(false);
-    if (!emb) {
-      setMsg(t('teachNoAudio'));
-      return;
-    }
-    const next = [...samples, emb];
-    setSamples(next);
-    if (next.length < 3) {
-      setMsg(t('teachGotSample', { n: next.length }));
-      return;
-    }
-    setSaving(true);
-    try {
-      await onSave(name.trim(), next);
-    } catch (e) {
-      setMsg(t('saveFailed', { msg: (e as Error).message }));
-      setSamples([]);
-    }
-    setSaving(false);
-  };
-
-  return (
-    <section className="flex flex-col gap-3 rounded-2xl border-2 border-ghost bg-dusk p-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-bold">{t('teachTitle')}</h2>
-        <button type="button" onClick={onClose} className="h-11 px-3 text-ash underline">
-          {t('close')}
-        </button>
-      </div>
-      <label className="flex flex-col gap-1">
-        <span className="text-ash">{t('teachName')}</span>
-        <input
-          value={name}
-          disabled={samples.length > 0}
-          onChange={(e) => setName(e.target.value)}
-          placeholder={t('teachNamePh')}
-          maxLength={40}
-          className="h-12 rounded-xl bg-night px-4 text-mist placeholder:text-ash/60"
-        />
-      </label>
-      <p className="text-ash">{t('teachIntro')}</p>
-      <div className="flex gap-2" aria-hidden="true">
-        {[0, 1, 2].map((i) => (
-          <span key={i} className={`h-3 flex-1 rounded-full ${i < samples.length ? 'bg-ghost' : 'bg-night'}`} />
-        ))}
-      </div>
-      <button
-        type="button"
-        disabled={!name.trim() || recording || saving}
-        onClick={() => void record()}
-        className={`h-16 rounded-2xl text-xl font-bold disabled:opacity-40 ${recording ? 'animate-pulse bg-sindoor text-night' : 'bg-ghost text-night'}`}
-      >
-        {recording ? t('teachRecording') : saving ? '…' : t('teachRecord', { n: Math.min(3, samples.length + 1) })}
-      </button>
-      {msg && (
-        <p role="status" className="font-bold">
-          {msg}
-        </p>
-      )}
-    </section>
-  );
-}
-
-function CalibratePanel({
-  motion,
-  rms,
-  startMotion,
-  measure,
-  onClose,
-  onSave,
-}: {
-  motion: 'off' | 'on' | 'denied' | 'unsupported';
-  rms: number | null;
-  startMotion: () => Promise<void>;
-  measure: (ms?: number) => Promise<number | null>;
-  onClose: () => void;
-  onSave: (name: string, th: { on: number; off: number }) => Promise<void>;
-}) {
-  const { t } = useI18n();
-  const [name, setName] = useState('');
-  const [idle, setIdle] = useState<number | null>(null);
-  const [busy, setBusy] = useState<'idle' | 'run' | null>(null);
-  const [msg, setMsg] = useState('');
-
-  useEffect(() => {
-    if (motion === 'off') void startMotion();
-  }, [motion, startMotion]);
-
-  const go = async (which: 'idle' | 'run') => {
-    setBusy(which);
-    setMsg('');
-    const v = await measure(10_000);
-    setBusy(null);
-    if (v === null) return;
-    if (which === 'idle') {
-      setIdle(v);
-      return;
-    }
-    const th = idle === null ? null : thresholdsFrom(idle, v);
-    if (!th) {
-      setMsg(t('calibTooClose'));
-      setIdle(null);
-      return;
-    }
-    try {
-      await onSave(name.trim(), th);
-    } catch (e) {
-      setMsg(t('saveFailed', { msg: (e as Error).message }));
-    }
-  };
-
-  return (
-    <section className="flex flex-col gap-3 rounded-2xl border-2 border-ghost bg-dusk p-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-bold">{t('calibTitle')}</h2>
-        <button type="button" onClick={onClose} className="h-11 px-3 text-ash underline">
-          {t('close')}
-        </button>
-      </div>
-      {motion === 'denied' && <p className="rounded-xl bg-sindoor/20 p-3">{t('motionDenied')}</p>}
-      {motion === 'unsupported' && <p className="rounded-xl bg-sindoor/20 p-3">{t('motionUnsupported')}</p>}
-      <label className="flex flex-col gap-1">
-        <span className="text-ash">{t('calibName')}</span>
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder={t('calibNamePh')}
-          maxLength={40}
-          className="h-12 rounded-xl bg-night px-4 text-mist placeholder:text-ash/60"
-        />
-      </label>
-      <p className="text-ash">{t('calibIntro')}</p>
-      {rms !== null && <p className="font-mono text-sm text-ash">{t('vibration', { v: rms.toFixed(3) })}</p>}
-      <button
-        type="button"
-        disabled={!name.trim() || busy !== null || motion !== 'on'}
-        onClick={() => void go('idle')}
-        className={`h-16 rounded-2xl px-3 text-lg font-bold disabled:opacity-40 ${idle !== null ? 'bg-jade text-night' : 'bg-ghost text-night'}`}
-      >
-        {busy === 'idle' ? t('calibMeasuring') : `${idle !== null ? '✓ ' : ''}${t('calibIdleBtn')}`}
-      </button>
-      <button
-        type="button"
-        disabled={idle === null || busy !== null}
-        onClick={() => void go('run')}
-        className="h-16 rounded-2xl bg-ghost px-3 text-lg font-bold text-night disabled:opacity-40"
-      >
-        {busy === 'run' ? t('calibMeasuring') : t('calibRunBtn')}
-      </button>
-      {msg && (
-        <p role="alert" className="font-bold text-diya">
-          {msg}
-        </p>
-      )}
-    </section>
-  );
-}
-
-function Diagnostics({
-  identity,
-  beat,
-  pending,
-  onReset,
-}: {
-  identity: SensorIdentity;
-  beat: HeartbeatStatus | null;
-  pending: number;
-  onReset: () => Promise<void>;
-}) {
-  const { t } = useI18n();
-  const [sending, setSending] = useState(false);
-  const [sentAt, setSentAt] = useState('');
-  const [confirm, setConfirm] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  const sendTest = async () => {
-    await queue('events', {
-      id: crypto.randomUUID(),
-      home_id: identity.homeId,
-      device_id: identity.deviceId,
-      type: 'test',
-      ref_id: identity.deviceId,
-      ts: new Date().toISOString(),
-    });
-    setSending(true);
-    let left = await pendingCount();
-    for (let i = 0; i < 20 && left > 0; i++) {
-      await new Promise((r) => window.setTimeout(r, 250));
-      left = await pendingCount();
-    }
-    setSending(false);
-    if (left === 0) setSentAt(new Date().toLocaleTimeString());
-  };
-
-  const unpair = async () => {
-    setBusy(true);
-    try {
-      await removeDevice(identity.deviceId);
-    } catch {
-      /* offline or already removed: forget locally anyway */
-    }
-    setBusy(false);
-    await onReset();
-  };
-
-  return (
-    <div className="flex flex-col gap-2 border-t border-ash/20 pt-3 text-sm">
-      <button type="button" disabled={sending} onClick={() => void sendTest()} className="h-11 rounded-lg border border-ash/40 font-bold disabled:opacity-50">
-        {sending ? t('sending') : t('testEvent')}
-      </button>
-      {sentAt && <p className="font-bold text-jade">{t('testSaved', { time: sentAt })}</p>}
-      <p className="text-ash">{pending > 0 ? t('waitingSync', { n: pending }) : t('synced')}</p>
-      <p className={beat && !beat.ok ? 'font-bold text-sindoor' : 'text-ash'}>
-        {beat === null ? '…' : beat.ok ? t('heartbeatOk', { time: new Date(beat.at).toLocaleTimeString() }) : t('heartbeatFail', { msg: beat.message })}
-      </p>
-      {confirm ? (
-        <div className="flex flex-col gap-2 rounded-xl bg-night p-3">
-          <p className="font-bold">{t('unpairConfirm', { name: identity.name })}</p>
-          <div className="flex gap-2">
-            <button type="button" disabled={busy} onClick={() => void unpair()} className="h-11 rounded-lg bg-sindoor px-4 font-bold text-night">
-              {t('unpair')}
-            </button>
-            <button type="button" onClick={() => setConfirm(false)} className="h-11 rounded-lg border border-ash px-4">
-              {t('cancel')}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <button type="button" onClick={() => setConfirm(true)} className="h-11 text-left text-ash underline">
-          {t('unpair')}
-        </button>
-      )}
-    </div>
   );
 }

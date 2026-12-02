@@ -28,6 +28,8 @@ export interface TakeoverText {
   labels?: Record<AlertSeverity, string>;
   gotIt?: string;
   more?: (n: number) => string;
+  /** "Got it to all (3)" when several alerts wait. */
+  gotItAll?: (n: number) => string;
   /** Seconds since the alert → "2 min ago". */
   ago?: (seconds: number) => string;
 }
@@ -70,8 +72,8 @@ function Icon({ severity }: { severity: AlertSeverity }) {
  * Full-screen alert. Works without sound: colour + icon + word + sentence.
  * Critical alerts flash, unless the user prefers reduced motion (then a thick static border).
  */
-export function AlertTakeover({ labels = LABEL, gotIt = 'Got it', more = (n) => `+${n} more`, ago = defaultAgo }: TakeoverText = {}) {
-  const { current, waiting, acknowledge } = useAlerts();
+export function AlertTakeover({ labels = LABEL, gotIt = 'Got it', more = (n) => `+${n} more`, gotItAll = (n) => `Got it to all (${n})`, ago = defaultAgo }: TakeoverText = {}) {
+  const { current, waiting, acknowledge, acknowledgeAll, queue } = useAlerts();
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -98,7 +100,13 @@ export function AlertTakeover({ labels = LABEL, gotIt = 'Got it', more = (n) => 
 
       <div className="flex flex-col items-center gap-6 text-center">
         <Icon severity={severity} />
-        {current.subject && <p className="text-2xl font-bold uppercase">{current.subject}</p>}
+        {current.subject && (
+          <p className="text-2xl font-bold uppercase">
+            {current.subject}
+            {(current.count ?? 1) > 1 && <span className="ml-3 rounded-full bg-night px-3 py-1 text-xl text-mist">×{current.count}</span>}
+          </p>
+        )}
+        {!current.subject && (current.count ?? 1) > 1 && <p className="rounded-full bg-night px-3 py-1 text-xl font-bold text-mist">×{current.count}</p>}
         {current.source && <p className="text-lg font-bold opacity-80">📍 {current.source}</p>}
         <p id="betaal-alert-text" aria-live="assertive" className="font-heading text-4xl font-bold leading-tight sm:text-5xl">
           {current.message}
@@ -106,14 +114,34 @@ export function AlertTakeover({ labels = LABEL, gotIt = 'Got it', more = (n) => 
         <p className="text-lg">{ago(Math.max(0, Math.round((now - current.createdAt) / 1000)))}</p>
       </div>
 
-      <button
-        type="button"
-        autoFocus
-        onClick={() => acknowledge(current.id)}
-        className="h-20 w-full max-w-md rounded-2xl bg-night text-3xl font-bold text-mist shadow-lg focus:outline-none focus:ring-4 focus:ring-night/40"
-      >
-        {gotIt}
-      </button>
+      <div className="flex w-full max-w-md flex-col gap-3">
+        {waiting > 0 && (
+          <ul className="flex flex-wrap justify-center gap-2" aria-label={more(waiting)}>
+            {queue
+              .filter((a) => a.id !== current.id)
+              .slice(0, 3)
+              .map((a) => (
+                <li key={a.id} className="rounded-full bg-night/25 px-3 py-1 text-base font-bold">
+                  {a.subject ?? a.message.slice(0, 28)}
+                  {a.source ? ` · ${a.source}` : ''}
+                </li>
+              ))}
+          </ul>
+        )}
+        <button
+          type="button"
+          autoFocus
+          onClick={() => acknowledge(current.id)}
+          className="press h-20 w-full rounded-2xl bg-night text-3xl font-bold text-mist shadow-lg focus:outline-none focus:ring-4 focus:ring-night/40"
+        >
+          {gotIt}
+        </button>
+        {waiting > 0 && (
+          <button type="button" onClick={acknowledgeAll} className="press h-14 w-full rounded-2xl border-4 border-night text-xl font-bold">
+            {gotItAll(waiting + 1)}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

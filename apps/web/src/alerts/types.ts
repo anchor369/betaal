@@ -20,6 +20,12 @@ export interface BetaalAlert {
   spokenEn?: string;
   /** Name of the Betaal that heard it, shown on the takeover ("Kitchen Betaal"). */
   source?: string;
+  /** Alerts with the same group (the rule id) merge into one card: "Doorbell ×3". */
+  group?: string;
+  /** How many alerts this card stands for (set by the provider when merging). */
+  count?: number;
+  /** Room (Betaal) id where it happened, so the house can light that room. */
+  roomId?: string;
 }
 
 export interface AlertSettings {
@@ -29,7 +35,29 @@ export interface AlertSettings {
   ntfyTopic: string;
   /** 'on' after the user enabled it and the torch worked; 'unavailable' after a failure. */
   torch: 'off' | 'on' | 'unavailable';
+  /** Per-device choices (devices.alert_prefs), editable from any device of the home. */
+  speakMode: SpeakMode;
+  sound: boolean;
+  vibrate: boolean;
+  /** Use the flashlight when it is enabled on this phone. */
+  torchPref: boolean;
+  volume: 'normal' | 'loud';
+  /** Home-wide quiet hours: only Urgent alerts make sound. Minutes after midnight. */
+  quiet: { on: boolean; start: number; end: number };
 }
+
+export type SpeakMode = 'never' | 'heard' | 'all';
+
+/** What is stored in devices.alert_prefs. */
+export interface DevicePrefs {
+  speak: SpeakMode;
+  sound: boolean;
+  vibrate: boolean;
+  torch: boolean;
+  volume: 'normal' | 'loud';
+}
+
+export const DEFAULT_DEVICE_PREFS: DevicePrefs = { speak: 'heard', sound: true, vibrate: true, torch: true, volume: 'normal' };
 
 /**
  * Cross-device sync (Supabase realtime). Implemented in spec 03; the provider

@@ -15,6 +15,7 @@ import {
   type HysteresisState,
 } from '@betaal/core';
 import { useAudioFramer } from '../hooks/useAudioFramer';
+import { matchWithNegatives, type Negative } from './negatives';
 import { useYamnet } from '../hooks/useYamnet';
 
 /**
@@ -31,6 +32,8 @@ export interface DetectorSound {
   mean: number[];
   threshold: number;
   cooldownMs: number;
+  /** Wrong-alert examples for this sound (embeddings, never audio). */
+  negatives?: Negative[];
 }
 
 export interface DetectorMachine {
@@ -41,7 +44,7 @@ export interface DetectorMachine {
 }
 
 export type DetectorOutput =
-  | { kind: 'sound'; soundId: string; confidence: number; ts: number }
+  | { kind: 'sound'; soundId: string; confidence: number; ts: number; embedding?: Float32Array }
   | { kind: 'machine_state'; machineId: string; state: 'RUNNING' | 'IDLE'; ts: number };
 
 export type MotionStatus = 'off' | 'on' | 'denied' | 'unsupported';
@@ -80,7 +83,7 @@ export function useDetector(sounds: DetectorSound[], machines: DetectorMachine[]
   useEffect(() => void (machinesRef.current = machines), [machines]);
   useEffect(() => void (onEventRef.current = onEvent), [onEvent]);
 
-  const meansRef = useRef(new Map<string, Float32Array>());
+  const meansRef = useRef(new Map<string, { src: number[]; arr: Float32Array }>());
   const debounceRef = useRef(new Map<string, DebounceState>());
   const bgMeanRef = useRef<Float32Array | null>(null);
   const bgUntilRef = useRef(0);
@@ -101,12 +104,12 @@ export function useDetector(sounds: DetectorSound[], machines: DetectorMachine[]
   }, [loadModel]);
 
   const meanFor = (s: DetectorSound): Float32Array => {
-    let m = meansRef.current.get(s.id);
-    if (!m || m.length !== s.mean.length) {
-      m = new Float32Array(s.mean);
-      meansRef.current.set(s.id, m);
-    }
-    return m;
+    // Rebuilt when the stored mean changes (a sample was added on another Betaal).
+    const c = meansRef.current.get(s.id);
+    if (c && c.src === s.mean) return c.arr;
+    const arr = new Float32Array(s.mean);
+    meansRef.current.set(s.id, { src: s.mean, arr });
+    return arr;
   };
 
   /**
@@ -151,13 +154,14 @@ export function useDetector(sounds: DetectorSound[], machines: DetectorMachine[]
       const sim = cosine(emb, mean);
       next[s.id] = sim;
       const bg = bgMeanRef.current;
-      const pass = bg ? shouldFire(emb, mean, s.threshold, bg) : sim >= s.threshold;
+      const base = bg ? shouldFire(emb, mean, s.threshold, bg) : sim >= s.threshold;
+      const pass = s.negatives?.length ? matchWithNegatives(emb, mean, s.threshold, s.negatives, base).fire : base;
       const prev = debounceRef.current.get(s.id) ?? initialDebounceState(s.cooldownMs);
       const { state, fired } = debounceStep(prev, pass ? 1 : 0, 0.5, now, s.cooldownMs);
       debounceRef.current.set(s.id, state);
       if (fired && !cap) {
         setLastHeard({ id: s.id, at: Date.now() });
-        onEventRef.current({ kind: 'sound', soundId: s.id, confidence: Math.round(sim * 1000) / 1000, ts: now });
+        onEventRef.current({ kind: 'sound', soundId: s.id, confidence: Math.round(sim * 1000) / 1000, ts: now, embedding: emb });
       }
     }
     setSims(next);

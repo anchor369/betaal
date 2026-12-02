@@ -2,12 +2,16 @@ import { useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import SpikePage from './pages/SpikePage'
 import AlertsDemoPage from './pages/AlertsDemoPage'
-import HomePage from './pages/HomePage'
+import DashboardApp from './dash/DashboardApp'
+import { applyTextSize } from './dash/textSize'
+import { ToastProvider } from './ui'
 import SensorPage from './pages/SensorPage'
 import { AlertProvider, AlertTakeover, type AlertSync } from './alerts'
 import { SetAlertSyncContext } from './alerts/supabaseSync'
 import { I18nProvider, useI18n } from './i18n'
 import { savedSensor } from './lib/home'
+
+applyTextSize()
 
 /** Full-screen alert on every page, in this device's language. */
 function LocalTakeover() {
@@ -17,14 +21,16 @@ function LocalTakeover() {
       labels={{ critical: t('sev_critical'), warning: t('sev_warning'), info: t('sev_info'), success: t('sev_success') }}
       gotIt={t('gotIt')}
       more={(n) => t('moreWaiting', { n })}
+      gotItAll={(n) => t('gotItAll', { n })}
       ago={(s) => (s < 45 ? t('justNow') : s < 3600 ? t('minAgo', { n: Math.round(s / 60) }) : t('hAgo', { n: Math.floor(s / 3600) }))}
     />
   )
 }
 
 /**
- * Routes: / dashboard (a paired sensor phone goes straight to /s), /dashboard always the dashboard,
- * /s sensor (pairs with ?pair=CODE), /spike test page. ?demo=alerts works on any route.
+ * Routes: /s is a Betaal phone (pairs with ?pair=CODE); everything else is the family dashboard
+ * (Home, /history, /money, /chat, /manage, /device/:id, /settings). A paired Betaal opening / goes
+ * to /s; /dashboard still opens the dashboard on it. /spike is the test page; ?demo=alerts anywhere.
  * Alerts sync across devices once a page connects its home (useHomeAlertSync).
  */
 export default function App() {
@@ -34,20 +40,21 @@ export default function App() {
     <AlertProvider sync={sync}>
       <I18nProvider>
         <SetAlertSyncContext.Provider value={setSync}>
+          <ToastProvider>
           {demo === 'alerts' ? (
             <AlertsDemoPage />
           ) : (
             <BrowserRouter>
               <Routes>
-                <Route path="/" element={savedSensor() ? <Navigate to="/s" replace /> : <HomePage />} />
-                <Route path="/dashboard" element={<HomePage />} />
                 <Route path="/s" element={<SensorPage />} />
                 <Route path="/spike" element={<SpikePage />} />
-                <Route path="*" element={<Navigate to="/" replace />} />
+                <Route path="/" element={savedSensor() ? <Navigate to="/s" replace /> : <DashboardApp />} />
+                <Route path="/*" element={<DashboardApp />} />
               </Routes>
               <LocalTakeover />
             </BrowserRouter>
           )}
+          </ToastProvider>
         </SetAlertSyncContext.Provider>
       </I18nProvider>
     </AlertProvider>
