@@ -2,7 +2,7 @@ import { supabase } from './supabase';
 import { forgetHome } from './home';
 
 /**
- * Email sign-in with a 6-digit code (docs/design/ux-plan.md §8).
+ * Email sign-in with a one-time code (docs/design/ux-plan.md §8).
  *  - The first dashboard UPGRADES its anonymous user in place (same user id), so the
  *    home, sounds, rules and history it already owns stay with it.
  *  - Any other device signs in with the same email and gets the same user, so
@@ -25,7 +25,7 @@ export async function currentAccount(): Promise<Account | null> {
 
 export type CodeMode = 'upgrade' | 'signin';
 
-/** Send a 6-digit code. `upgrade`: attach this email to the current (anonymous) account. */
+/** Send a one-time code. `upgrade`: attach this email to the current (anonymous) account. */
 export async function sendCode(email: string, mode: CodeMode): Promise<void> {
   const sb = supabase();
   const clean = email.trim().toLowerCase();
@@ -38,15 +38,28 @@ export async function sendCode(email: string, mode: CodeMode): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
+/**
+ * Supabase picks the email template (and so the code's type) itself: an anonymous user adding
+ * an email normally gets an `email_change` code, a sign-in gets `email` (magic link / signup).
+ * Try the expected type first, then the other, so a code from either template works.
+ * Codes may be 6 to 10 digits (Supabase → Auth → Email OTP length).
+ */
 export async function verifyCode(email: string, code: string, mode: CodeMode): Promise<void> {
   const sb = supabase();
-  const { error } = await sb.auth.verifyOtp({
-    email: email.trim().toLowerCase(),
-    token: code.trim(),
-    type: mode === 'upgrade' ? 'email_change' : 'email',
-  });
-  if (error) throw new Error(error.message);
-  if (mode === 'signin') forgetHome(); // the new user's home is looked up fresh
+  const clean = email.trim().toLowerCase();
+  const token = code.replace(/\D/g, '');
+  const types = mode === 'upgrade' ? (['email_change', 'email'] as const) : (['email', 'email_change'] as const);
+  let last = '';
+  for (const type of types) {
+    const { error } = await sb.auth.verifyOtp({ email: clean, token, type });
+    if (!error) {
+      if (mode === 'signin') forgetHome(); // the new user's home is looked up fresh
+      return;
+    }
+    last = error.message;
+    if (!/expired|invalid|not found|otp/i.test(last)) break; // a different problem: don't retry
+  }
+  throw new Error(last);
 }
 
 export async function signOut(): Promise<void> {
