@@ -231,9 +231,11 @@ export function RuleComposer({
     }, CLIENT_TIMEOUT_MS);
 
     const stale = () => !mounted.current || requestId.current !== myId;
-    const failWith = (code: string | null) => {
+    const failWith = (code: string | null, detail?: unknown) => {
       if (stale()) return;
-      setMessage(errorMessage(code));
+      // The server's short diagnostic (Gemini status/code, never secrets) helps fix setup problems.
+      const extra = typeof detail === 'string' && detail ? `\n(${detail.slice(0, 220)})` : '';
+      setMessage(errorMessage(code) + extra);
       setPhase('idle');
     };
 
@@ -259,7 +261,7 @@ export function RuleComposer({
       }
       if (stale()) return;
       if (!isRecord(body) || !response.ok || body.ok !== true) {
-        failWith(isRecord(body) && typeof body.error === 'string' ? body.error : null);
+        failWith(isRecord(body) && typeof body.error === 'string' ? body.error : `HTTP ${response.status}`, isRecord(body) ? body.detail : undefined);
         return;
       }
       const result = finalizeCompiled(body.candidate, { sounds: toItems(sounds), machines: toItems(machines) }, crypto.randomUUID(), lang);
@@ -415,7 +417,7 @@ export function RuleComposer({
       </div>
 
       {message && (
-        <p role="alert" className="rounded-xl bg-sindoor/20 p-3">
+        <p role="alert" className="whitespace-pre-line rounded-xl bg-sindoor/20 p-3">
           ⚠ {message}
         </p>
       )}

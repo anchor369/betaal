@@ -55,34 +55,28 @@ const DEFAULT_MODEL = "gemini-flash-latest";
 const MODEL_PATTERN = /^[A-Za-z0-9._-]+$/;
 const LANGS: readonly string[] = ["en", "hi", "kn"];
 
-// Schema form: `anyOf` of two objects (rule candidate OR { clarify }).
-// The Gemini Schema reference lists `anyOf` as a supported field, so no flat fallback is needed.
-const RESPONSE_SCHEMA = {
-  anyOf: [
-    {
-      type: "OBJECT",
-      properties: {
-        kind: {
-          type: "STRING",
-          enum: ["sound_heard", "sound_count", "running_too_long", "stopped_early", "cycle_done"],
-        },
-        soundId: { type: "STRING" },
-        machineId: { type: "STRING" },
-        count: { type: "INTEGER" },
-        resetAfterMinutes: { type: "INTEGER" },
-        maxMinutes: { type: "INTEGER" },
-        expectedMinutes: { type: "INTEGER" },
-        tolerancePercent: { type: "INTEGER" },
-        minRunMinutes: { type: "INTEGER" },
-      },
-      required: ["kind"],
+// Schema form: ONE flat object in standard JSON Schema (`responseJsonSchema`).
+// Either `kind` + item/number fields (a rule candidate) or only `clarify` (a question).
+// A top-level `anyOf` in the older `responseSchema` field was rejected by some models
+// (HTTP 400), which surfaced as "I could not work that out". If a model still rejects
+// the schema, the handler retries once without it; the prompt describes the shape.
+const RESPONSE_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    kind: {
+      type: "string",
+      enum: ["sound_heard", "sound_count", "running_too_long", "stopped_early", "cycle_done"],
     },
-    {
-      type: "OBJECT",
-      properties: { clarify: { type: "STRING" } },
-      required: ["clarify"],
-    },
-  ],
+    soundId: { type: "string" },
+    machineId: { type: "string" },
+    count: { type: "integer" },
+    resetAfterMinutes: { type: "integer" },
+    maxMinutes: { type: "integer" },
+    expectedMinutes: { type: "integer" },
+    tolerancePercent: { type: "integer" },
+    minRunMinutes: { type: "integer" },
+    clarify: { type: "string" },
+  },
 };
 
 const SYSTEM_INSTRUCTION = [
@@ -177,7 +171,20 @@ function extractText(data: unknown): string | null {
 type CallResult =
   | { kind: "ok"; data: unknown }
   | { kind: "timeout" }
-  | { kind: "upstream_error" };
+  | { kind: "upstream_error"; status: number; detail: string };
+
+/** Gemini's own error status and message (e.g. "INVALID_ARGUMENT: ..."), without the key. */
+async function upstreamDetail(response: Response, apiKey: string): Promise<string> {
+  try {
+    const data: unknown = await response.json();
+    const err = isRecord(data) && isRecord(data.error) ? data.error : null;
+    const status = err && typeof err.status === "string" ? err.status : "";
+    const message = err && typeof err.message === "string" ? err.message : "";
+    return `${status}${status && message ? ": " : ""}${message}`.split(apiKey).join("***").slice(0, 200);
+  } catch {
+    return "";
+  }
+}
 
 async function callGemini(model: string, apiKey: string, requestBody: unknown): Promise<CallResult> {
   const controller = new AbortController();
@@ -193,8 +200,9 @@ async function callGemini(model: string, apiKey: string, requestBody: unknown): 
       },
     );
     if (!response.ok) {
-      console.error(`compile-rule: upstream status ${response.status}`);
-      return { kind: "upstream_error" };
+      const detail = await upstreamDetail(response, apiKey);
+      console.error(`compile-rule: upstream status ${response.status} ${detail}`);
+      return { kind: "upstream_error", status: response.status, detail };
     }
     // Body read stays inside the timer window.
     const data: unknown = await response.json();
@@ -202,7 +210,7 @@ async function callGemini(model: string, apiKey: string, requestBody: unknown): 
   } catch {
     if (controller.signal.aborted) return { kind: "timeout" };
     console.error("compile-rule: upstream request failed");
-    return { kind: "upstream_error" };
+    return { kind: "upstream_error", status: 0, detail: "request failed" };
   } finally {
     clearTimeout(timer);
   }
@@ -235,23 +243,40 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     return fail(res, "server_not_configured");
   }
 
-  const result = await callGemini(model, apiKey, {
+  const request = (withSchema: boolean) => ({
     systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
     contents: [{ role: "user", parts: [{ text: buildUserPrompt(text, lang, sounds, machines) }] }],
     generationConfig: {
       responseMimeType: "application/json",
-      responseSchema: RESPONSE_SCHEMA,
+      ...(withSchema ? { responseJsonSchema: RESPONSE_JSON_SCHEMA } : {}),
       temperature: 0,
     },
   });
+  let result = await callGemini(model, apiKey, request(true));
+  // A model that rejects the schema field: try once more with JSON mode only.
+  if (result.kind === "upstream_error" && result.status === 400) {
+    result = await callGemini(model, apiKey, request(false));
+  }
   if (result.kind === "timeout") return fail(res, "timeout");
-  if (result.kind === "upstream_error") return fail(res, "upstream_error");
+  if (result.kind === "upstream_error") {
+    // Status and Gemini's error code help diagnose (wrong model name, bad key, quota). Never the key.
+    return send(res, STATUS_BY_CODE.upstream_error, {
+      ok: false,
+      error: "upstream_error",
+      detail: `Gemini HTTP ${result.status}${result.detail ? ` ${result.detail}` : ""} (model ${model})`,
+    });
+  }
 
   const answer = extractText(result.data);
-  if (answer === null) return fail(res, "bad_model_output");
+  if (answer === null) {
+    const reason = isRecord(result.data) && Array.isArray(result.data.candidates) && isRecord(result.data.candidates[0])
+      ? String(result.data.candidates[0].finishReason ?? "no text")
+      : isRecord(result.data) && isRecord(result.data.promptFeedback) ? `blocked ${String(result.data.promptFeedback.blockReason ?? "")}` : "no candidates";
+    return send(res, STATUS_BY_CODE.bad_model_output, { ok: false, error: "bad_model_output", detail: reason });
+  }
   let candidate: unknown;
   try {
-    candidate = JSON.parse(answer);
+    candidate = JSON.parse(answer.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
   } catch {
     return fail(res, "bad_model_output");
   }
