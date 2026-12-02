@@ -219,6 +219,17 @@ export const en = {
   testPage: 'Test page',
   alertDemo: 'Alert demo',
   sensorPhone: 'This phone is a sensor',
+  voiceHello: "Betaal is listening.",
+  voiceBlocked: "🔇 This phone blocked Betaal’s voice. Tap here to let it speak.",
+  voiceTitle: "Voice",
+  voice_ready: "Ready ✓",
+  voice_unknown: "Not tested yet. Tap \"Test voice\".",
+  voice_blocked: "Blocked by the browser. Tap \"Test voice\".",
+  voice_unsupported: "This browser cannot speak.",
+  noVoiceForLang: "No {lang} voice on this phone, so alerts are spoken in English. Add one in Android Settings → Text-to-speech → Google → Install voice data.",
+  testVoice: "Test voice",
+  voiceOnlyHere: "Only the Betaal that hears a sound speaks it. Other phones and the dashboard flash and vibrate.",
+  perfLine: "Listening speed: {ms} ms per check · {dropped} skipped",
 };
 
 export type Dict = Record<keyof typeof en, string>;

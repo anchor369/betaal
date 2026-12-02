@@ -11,6 +11,15 @@ export interface BetaalAlert {
   subject?: string;
   /** UTC ms. */
   createdAt: number;
+  /**
+   * Speak it on this device? The Betaal that heard the sound speaks; other phones and
+   * dashboards flash and vibrate silently (no echo from three devices). Default true.
+   */
+  speak?: boolean;
+  /** The same sentence in English, spoken if this device has no voice for its language. */
+  spokenEn?: string;
+  /** Name of the Betaal that heard it, shown on the takeover ("Kitchen Betaal"). */
+  source?: string;
 }
 
 export interface AlertSettings {

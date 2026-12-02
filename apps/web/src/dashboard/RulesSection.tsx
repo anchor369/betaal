@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { describeRule, RuleSchema, type Rule, type RuleKind, type Severity } from '@betaal/core';
 import { useI18n, type Key } from '../i18n';
 import { itemIdOf } from '../lib/alertText';
+import { RuleComposer } from '../rules/RuleComposer';
 import { deleteRule, saveRule, setRuleEnabled, type MachineRow, type SoundRow, type StoredRule } from '../lib/data';
 
 const KINDS: RuleKind[] = ['sound_count', 'sound_heard', 'cycle_done', 'running_too_long', 'stopped_early'];
@@ -49,6 +50,7 @@ export function RulesSection({
       <h2 id="rules-h" className="text-xl font-bold">
         {t('rulesTitle')}
       </h2>
+      <RuleComposer homeId={homeId} sounds={sounds} machines={machines} names={names} onSaved={onChanged} />
       {rules.length === 0 && <p className="text-ash">{t('rulesEmpty')}</p>}
       <ul className="flex flex-col gap-2">
         {rules.map(({ rule }) => (

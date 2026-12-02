@@ -1,13 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { nextRepeat, patternFor } from '@betaal/core';
+import { nextRepeat, patternFor, type AlertSeverity } from '@betaal/core';
 import { sendNtfy } from './ntfy';
-import { speak, stopSpeaking } from './speak';
+import { cancelSpeech, enqueueSpeech } from './speak';
 import { blinkTorch, probeTorch } from './torch';
 import { vibrateLoop } from './vibrate';
 import type { AlertSettings, AlertSync, BetaalAlert } from './types';
 
 const SETTINGS_KEY = 'betaal.alertSettings.v1';
 const SEEN_KEY = 'betaal.seenAlerts.v1';
+
+const PRIORITY: Record<AlertSeverity, number> = { critical: 3, warning: 2, success: 1, info: 1 };
 
 const DEFAULT_SETTINGS: AlertSettings = { lang: 'en-IN', silent: false, ntfyTopic: '', torch: 'off' };
 
@@ -93,7 +95,9 @@ export function AlertProvider({ children, sync }: { children: ReactNode; sync?: 
       });
     }
 
-    if (!s.silent) void speak(alert.message, s.lang);
+    if (!s.silent && alert.speak !== false) {
+      enqueueSpeech({ id: alert.id, text: alert.message, lang: s.lang, fallbackEn: alert.spokenEn, priority: PRIORITY[alert.severity] });
+    }
     if (push && s.ntfyTopic) void sendNtfy(s.ntfyTopic, alert.severity, alert.message);
   }, []);
 
@@ -116,7 +120,7 @@ export function AlertProvider({ children, sync }: { children: ReactNode; sync?: 
   const show = useCallback(
     (alert: BetaalAlert, push: boolean) => {
       if (acked.current.has(alert.id) || !markSeen(alert.id)) return;
-      setQueue((q) => [...q, alert]);
+      setQueue((q) => [...q, alert].sort((a, b) => PRIORITY[b.severity] - PRIORITY[a.severity] || a.createdAt - b.createdAt));
       fireChannels(alert, push);
       scheduleRepeat(alert, push);
     },
@@ -131,7 +135,7 @@ export function AlertProvider({ children, sync }: { children: ReactNode; sync?: 
       if (r.repeatTimer) window.clearTimeout(r.repeatTimer);
       running.current.delete(id);
     }
-    stopSpeaking();
+    cancelSpeech(id);
     setQueue((q) => q.filter((a) => a.id !== id));
   }, []);
 

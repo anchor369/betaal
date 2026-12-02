@@ -41,6 +41,10 @@ export { describeRule, alertMessage } from "./describe"
 
 export type { Lang } from "./describe"
 
+export { finalizeCompiled } from "./compile"
+
+export type { CompileItem, CompileItems, CompileResult } from "./compile"
+
 export { dailyCounts, runsFromEvents, runtimePerDay, estimateCost } from "./stats"
 
 export type { MachineRun } from "./stats"

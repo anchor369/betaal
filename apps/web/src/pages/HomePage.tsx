@@ -191,9 +191,11 @@ export default function HomePage() {
   const render = useCallback(
     (row: AlertRow): BetaalAlert => {
       const { message, subject } = alertText(row, ruleMap, names, lang);
-      return { id: row.id, severity: row.severity, message, subject, createdAt: Date.parse(row.ts) };
+      const source = devices.find((d) => d.id === row.device_id)?.name;
+      // The dashboard flashes and vibrates; the Betaal that heard it does the talking.
+      return { id: row.id, severity: row.severity, message, subject, createdAt: Date.parse(row.ts), speak: false, source };
     },
-    [ruleMap, names, lang],
+    [ruleMap, names, lang, devices],
   );
   useHomeAlertSync(homeId, render);
 

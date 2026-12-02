@@ -1,0 +1,175 @@
+{
+  "items": {
+    "sounds": [
+      { "id": "snd-cooker", "name": "Cooker whistle" },
+      { "id": "snd-doorbell", "name": "Doorbell" }
+    ],
+    "machines": [
+      { "id": "mac-washer", "name": "Washing machine" },
+      { "id": "mac-pump", "name": "Water pump" }
+    ]
+  },
+  "cases": [
+    {
+      "id": "en-1",
+      "lang": "en",
+      "script": "native",
+      "text": "tell me when the washing machine is done",
+      "expect": { "kind": "cycle_done", "itemId": "mac-washer" }
+    },
+    {
+      "id": "en-2",
+      "lang": "en",
+      "script": "native",
+      "text": "Alert me if the water pump keeps running for more than 20 minutes",
+      "expect": { "kind": "running_too_long", "itemId": "mac-pump", "minutes": 20 }
+    },
+    {
+      "id": "en-3",
+      "lang": "en",
+      "script": "native",
+      "text": "ping me after the cooker whistles 2 times",
+      "expect": { "kind": "sound_count", "itemId": "snd-cooker", "count": 2 }
+    },
+    {
+      "id": "en-4",
+      "lang": "en",
+      "script": "native",
+      "text": "let me know if the washer stops before 45 minutes",
+      "expect": { "kind": "stopped_early", "itemId": "mac-washer", "minutes": 45 }
+    },
+    {
+      "id": "en-5",
+      "lang": "en",
+      "script": "native",
+      "text": "Notify me whenever the doorbell rings",
+      "expect": { "kind": "sound_heard", "itemId": "snd-doorbell" }
+    },
+    {
+      "id": "en-6",
+      "lang": "en",
+      "script": "native",
+      "text": "pls warn me when pump runs longer than 30 mins",
+      "expect": { "kind": "running_too_long", "itemId": "mac-pump", "minutes": 30 }
+    },
+    {
+      "id": "en-7",
+      "lang": "en",
+      "script": "native",
+      "text": "tell me when the geyser is done",
+      "expect": { "clarify": true }
+    },
+    {
+      "id": "hi-1",
+      "lang": "hi",
+      "script": "native",
+      "text": "वॉशिंग मशीन 70 मिनट से पहले रुक जाए तो बताना",
+      "expect": { "kind": "stopped_early", "itemId": "mac-washer", "minutes": 70 }
+    },
+    {
+      "id": "hi-2",
+      "lang": "hi",
+      "script": "native",
+      "text": "कुकर की 4 सीटी बजे तो मुझे बताओ",
+      "expect": { "kind": "sound_count", "itemId": "snd-cooker", "count": 4 }
+    },
+    {
+      "id": "hi-3",
+      "lang": "hi",
+      "script": "native",
+      "text": "जब भी डोरबेल बजे तुरंत बता देना",
+      "expect": { "kind": "sound_heard", "itemId": "snd-doorbell" }
+    },
+    {
+      "id": "hi-4",
+      "lang": "hi",
+      "script": "native",
+      "text": "पानी का पंप 25 मिनट से ज़्यादा चले तो अलर्ट करना",
+      "expect": { "kind": "running_too_long", "itemId": "mac-pump", "minutes": 25 }
+    },
+    {
+      "id": "hi-5",
+      "lang": "hi",
+      "script": "romanised",
+      "text": "pump 15 minute se zyada chale to batao",
+      "expect": { "kind": "running_too_long", "itemId": "mac-pump", "minutes": 15 }
+    },
+    {
+      "id": "hi-6",
+      "lang": "hi",
+      "script": "romanised",
+      "text": "washing machine ka kaam khatam ho jaye to bata dena",
+      "expect": { "kind": "cycle_done", "itemId": "mac-washer" }
+    },
+    {
+      "id": "hi-7",
+      "lang": "hi",
+      "script": "romanised",
+      "text": "cooker ki 2 seeti baje to batana",
+      "expect": { "kind": "sound_count", "itemId": "snd-cooker", "count": 2 }
+    },
+    {
+      "id": "hi-8",
+      "lang": "hi",
+      "script": "native",
+      "text": "मिक्सर चलना बंद हो जाए तो बताओ",
+      "expect": { "clarify": true }
+    },
+    {
+      "id": "kn-1",
+      "lang": "kn",
+      "script": "native",
+      "text": "ಕುಕ್ಕರ್ ಮೂರು ವಿಸಿಲ್ ಆದ ಮೇಲೆ ಹೇಳು",
+      "expect": { "kind": "sound_count", "itemId": "snd-cooker", "count": 3 }
+    },
+    {
+      "id": "kn-2",
+      "lang": "kn",
+      "script": "native",
+      "text": "ವಾಷಿಂಗ್ ಮಷೀನ್ 60 ನಿಮಿಷಕ್ಕಿಂತ ಮೊದಲು ನಿಂತರೆ ಹೇಳಿ",
+      "expect": { "kind": "stopped_early", "itemId": "mac-washer", "minutes": 60 }
+    },
+    {
+      "id": "kn-3",
+      "lang": "kn",
+      "script": "native",
+      "text": "ಪಂಪ್ 20 ನಿಮಿಷಕ್ಕಿಂತ ಜಾಸ್ತಿ ಓಡಿದರೆ ಎಚ್ಚರಿಸು",
+      "expect": { "kind": "running_too_long", "itemId": "mac-pump", "minutes": 20 }
+    },
+    {
+      "id": "kn-4",
+      "lang": "kn",
+      "script": "native",
+      "text": "ಡೋರ್ ಬೆಲ್ ಆದಾಗ ನನಗೆ ತಿಳಿಸಿ",
+      "expect": { "kind": "sound_heard", "itemId": "snd-doorbell" }
+    },
+    {
+      "id": "kn-5",
+      "lang": "kn",
+      "script": "romanised",
+      "text": "Cooker 3 whistle aadmele heLu",
+      "expect": { "kind": "sound_count", "itemId": "snd-cooker", "count": 3 }
+    },
+    {
+      "id": "kn-6",
+      "lang": "kn",
+      "script": "romanised",
+      "text": "washing machine mugidre heLi",
+      "expect": { "kind": "cycle_done", "itemId": "mac-washer" }
+    },
+    {
+      "id": "kn-7",
+      "lang": "kn",
+      "script": "romanised",
+      "text": "pump 10 nimisha ginta jaasti odidre heLu",
+      "expect": { "kind": "running_too_long", "itemId": "mac-pump", "minutes": 10 }
+    },
+    {
+      "id": "kn-8",
+      "lang": "kn",
+      "script": "native",
+      "text": "ಗೀಸರ್ ಆನ್ ಆಗಿ ಉಳಿದರೆ ಹೇಳು",
+      "expect": { "clarify": true }
+    }
+  ]
+}

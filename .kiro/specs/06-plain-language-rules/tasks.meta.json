@@ -1,0 +1,102 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.2 `packages/core/src/rules/compile.ts`: `finalizeCompiled(candidate, items, newId)` with zod parse, reference check and default severity by kind; export it from `rules/index.ts`": [
+      {
+        "executionId": "8a9320f8-ae28-4a00-8c3e-f66cf8486693",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796231254816
+      },
+      {
+        "executionId": "8a9320f8-ae28-4a00-8c3e-f66cf8486693",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796231405722
+      }
+    ],
+    "1.3 Tests for `finalizeCompiled`: unit tests (valid, invalid, unknown item, clarify, hostile input) and fast-check properties (a) no id outside the lists, (b) every ok result passes `RuleSchema.parse`, (c) arbitrary JSON never throws": [
+      {
+        "executionId": "8a9320f8-ae28-4a00-8c3e-f66cf8486693",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796231406007
+      }
+    ],
+    "1.1 `apps/web/api/compile-rule.ts`: self-contained Vercel function (no imports from `@betaal/core` or `packages/`) that validates input, calls Gemini REST with `fetch`, times out after 10 s, and returns the model's JSON": [
+      {
+        "executionId": "8a9320f8-ae28-4a00-8c3e-f66cf8486693",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796231411069
+      },
+      {
+        "executionId": "8a9320f8-ae28-4a00-8c3e-f66cf8486693",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796231592108
+      }
+    ],
+    "1. Endpoint and validation": [
+      {
+        "executionId": "8a9320f8-ae28-4a00-8c3e-f66cf8486693",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796231592192
+      }
+    ],
+    "2.1 `composerText.ts` (en/hi/kn) and `RuleComposer.tsx` with a text box and 3 example chips, rendered at the top of `RulesSection.tsx`": [
+      {
+        "executionId": "8a9320f8-ae28-4a00-8c3e-f66cf8486693",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796231596484
+      },
+      {
+        "executionId": "8a9320f8-ae28-4a00-8c3e-f66cf8486693",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796231854655
+      }
+    ],
+    "2.2 Mic via SpeechRecognition (kn-IN / hi-IN / en-IN from the app language) with a typing fallback hint": [
+      {
+        "executionId": "8a9320f8-ae28-4a00-8c3e-f66cf8486693",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796231854899
+      }
+    ],
+    "2.3 POST to `/api/compile-rule`, run `finalizeCompiled` on the client, show a confirm card with editable item, number and minutes, save only on tap via `saveRule`, and show the clarify question when `ok` is false": [
+      {
+        "executionId": "8a9320f8-ae28-4a00-8c3e-f66cf8486693",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796231855000
+      }
+    ],
+    "2. Composer UI": [
+      {
+        "executionId": "8a9320f8-ae28-4a00-8c3e-f66cf8486693",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796231855074
+      }
+    ],
+    "3.1 `scripts/rule-cases.json` with at least 15 cases (5 en, 5 hi, 5 kn including romanised) using the items Cooker whistle, Doorbell, Washing machine and Water pump": [
+      {
+        "executionId": "8a9320f8-ae28-4a00-8c3e-f66cf8486693",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796231859666
+      },
+      {
+        "executionId": "8a9320f8-ae28-4a00-8c3e-f66cf8486693",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796232065193
+      }
+    ],
+    "3.2 `scripts/eval-rules.ts`: calls the base URL from argv (default https://betaal.vercel.app), runs `finalizeCompiled`, and prints an accuracy table": [
+      {
+        "executionId": "8a9320f8-ae28-4a00-8c3e-f66cf8486693",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796232065377
+      }
+    ],
+    "3. Evaluation": [
+      {
+        "executionId": "8a9320f8-ae28-4a00-8c3e-f66cf8486693",
+        "chatSessionId": "sess_027ea3b5-d36f-40a5-a343-f60fecdfcdca",
+        "timestamp": 1796232065435
+      }
+    ]
+  }
+}

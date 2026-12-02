@@ -71,7 +71,7 @@ export function useDetector(sounds: DetectorSound[], machines: DetectorMachine[]
   const [machineLive, setMachineLive] = useState<Record<string, MachineLive>>({});
   const [lastHeard, setLastHeard] = useState<{ id: string; at: number } | null>(null);
 
-  const { loadState, loadProgress, errorMessage: modelError, loadModel, infer } = useYamnet();
+  const { loadState, loadProgress, errorMessage: modelError, loadModel, inferEmbedding } = useYamnet();
 
   const soundsRef = useRef(sounds);
   const machinesRef = useRef(machines);
@@ -109,64 +109,108 @@ export function useDetector(sounds: DetectorSound[], machines: DetectorMachine[]
     return m;
   };
 
+  /**
+   * One frame of analysis. Runs after the (async) embedding is ready.
+   * `at` is when the frame arrived, so event times are not skewed by inference time.
+   */
+  const analyse = useCallback((emb: Float32Array, r: number, at: number) => {
+    const now = at;
+
+    // Background noise model: averaged over the first seconds of listening.
+    if (now < bgUntilRef.current) {
+      const acc = bgSumRef.current;
+      acc.sum ??= new Float32Array(emb.length);
+      for (let i = 0; i < emb.length; i++) acc.sum[i]! += emb[i]!;
+      acc.n++;
+    } else if (bgMeanRef.current === null && bgSumRef.current.n > 0) {
+      const { sum, n } = bgSumRef.current;
+      bgMeanRef.current = sum!.map((v) => v / n);
+      bgSumRef.current = { sum: null, n: 0 };
+      setBgReady(true);
+    }
+
+    // Teaching: keep the loudest frame of the recording window.
+    const cap = captureRef.current;
+    if (cap) {
+      if (now <= cap.until) {
+        if (r > cap.bestRms) {
+          cap.bestRms = r;
+          cap.best = emb;
+        }
+      } else {
+        captureRef.current = null;
+        cap.resolve(cap.best);
+      }
+    }
+
+    // Matching
+    const next: Record<string, number> = {};
+    for (const s of soundsRef.current) {
+      const mean = meanFor(s);
+      if (mean.length !== emb.length) continue;
+      const sim = cosine(emb, mean);
+      next[s.id] = sim;
+      const bg = bgMeanRef.current;
+      const pass = bg ? shouldFire(emb, mean, s.threshold, bg) : sim >= s.threshold;
+      const prev = debounceRef.current.get(s.id) ?? initialDebounceState(s.cooldownMs);
+      const { state, fired } = debounceStep(prev, pass ? 1 : 0, 0.5, now, s.cooldownMs);
+      debounceRef.current.set(s.id, state);
+      if (fired && !cap) {
+        setLastHeard({ id: s.id, at: Date.now() });
+        onEventRef.current({ kind: 'sound', soundId: s.id, confidence: Math.round(sim * 1000) / 1000, ts: now });
+      }
+    }
+    setSims(next);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // At most one inference in flight. While busy, only the newest frame waits; older
+  // ones are dropped, so delay can never pile up on a slow phone.
+  const busyRef = useRef(false);
+  const pendingRef = useRef<{ frame: Float32Array; r: number; at: number } | null>(null);
+  const perfRef = useRef({ ms: 0, dropped: 0, frames: 0 });
+
+  const run = useCallback(
+    async (frame: Float32Array, r: number, at: number) => {
+      busyRef.current = true;
+      let job: { frame: Float32Array; r: number; at: number } | null = { frame, r, at };
+      while (job) {
+        const result = await inferEmbedding(job.frame);
+        if (result) {
+          const p = perfRef.current;
+          p.ms = p.frames === 0 ? result.inferenceMs : p.ms * 0.8 + result.inferenceMs * 0.2;
+          p.frames++;
+          analyse(result.embedding, job.r, job.at);
+        }
+        job = pendingRef.current;
+        pendingRef.current = null;
+      }
+      busyRef.current = false;
+    },
+    [inferEmbedding, analyse],
+  );
+
   const handleFrame = useCallback(
     (frame: Float32Array) => {
-      const now = Date.now();
+      const at = Date.now();
       const r = frameRms(frame);
       setLevel(Math.min(1, r * 10));
-
-      const result = infer(frame);
-      if (!result) return;
-      const emb = new Float32Array(result.embedding);
-
-      // Background noise model: averaged over the first seconds of listening.
-      if (now < bgUntilRef.current) {
-        const acc = bgSumRef.current;
-        acc.sum ??= new Float32Array(emb.length);
-        for (let i = 0; i < emb.length; i++) acc.sum[i]! += emb[i]!;
-        acc.n++;
-      } else if (bgMeanRef.current === null && bgSumRef.current.n > 0) {
-        const { sum, n } = bgSumRef.current;
-        bgMeanRef.current = sum!.map((v) => v / n);
-        bgSumRef.current = { sum: null, n: 0 };
-        setBgReady(true);
+      if (busyRef.current) {
+        if (pendingRef.current) perfRef.current.dropped++;
+        pendingRef.current = { frame, r, at };
+        return;
       }
-
-      // Teaching: keep the loudest frame of the recording window.
-      const cap = captureRef.current;
-      if (cap) {
-        if (now <= cap.until) {
-          if (r > cap.bestRms) {
-            cap.bestRms = r;
-            cap.best = emb;
-          }
-        } else {
-          captureRef.current = null;
-          cap.resolve(cap.best);
-        }
-      }
-
-      // Matching
-      const next: Record<string, number> = {};
-      for (const s of soundsRef.current) {
-        const mean = meanFor(s);
-        if (mean.length !== emb.length) continue;
-        const sim = cosine(emb, mean);
-        next[s.id] = sim;
-        const bg = bgMeanRef.current;
-        const pass = bg ? shouldFire(emb, mean, s.threshold, bg) : sim >= s.threshold;
-        const prev = debounceRef.current.get(s.id) ?? initialDebounceState(s.cooldownMs);
-        const { state, fired } = debounceStep(prev, pass ? 1 : 0, 0.5, now, s.cooldownMs);
-        debounceRef.current.set(s.id, state);
-        if (fired && !cap) {
-          setLastHeard({ id: s.id, at: now });
-          onEventRef.current({ kind: 'sound', soundId: s.id, confidence: Math.round(sim * 1000) / 1000, ts: now });
-        }
-      }
-      setSims(next);
+      void run(frame, r, at);
     },
-    [infer],
+    [run],
   );
+
+  // Diagnostics for the settings panel: average inference time and dropped frames.
+  const [perf, setPerf] = useState({ ms: 0, dropped: 0 });
+  useEffect(() => {
+    if (status !== 'listening') return;
+    const id = window.setInterval(() => setPerf({ ms: Math.round(perfRef.current.ms), dropped: perfRef.current.dropped }), 2_000);
+    return () => window.clearInterval(id);
+  }, [status]);
 
   const framer = useAudioFramer(handleFrame);
 
@@ -330,6 +374,7 @@ export function useDetector(sounds: DetectorSound[], machines: DetectorMachine[]
     rms,
     machineLive,
     lastHeard,
+    perf,
     start,
     stop,
     startMotion,

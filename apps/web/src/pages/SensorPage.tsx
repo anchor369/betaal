@@ -4,7 +4,8 @@ import { alertMessage } from '@betaal/core';
 import { useAlerts, type BetaalAlert } from '../alerts';
 import { useHomeAlertSync } from '../alerts/supabaseSync';
 import { Ghost } from '../components/Ghost';
-import { LangSwitch, useAgo, useDuration, useI18n, type Key } from '../i18n';
+import { LANG_NAMES, LangSwitch, useAgo, useDuration, useI18n, VOICE, type Key } from '../i18n';
+import { getSpeechStatus, hasVoiceFor, onSpeechStatus, retryBlockedSpeech, unlockSpeech, type SpeechStatus } from '../alerts/speak';
 import { alertText, itemIdOf, severityFor } from '../lib/alertText';
 import {
   deleteMachine,
@@ -26,7 +27,7 @@ import {
   type SoundRow,
   type StoredRule,
 } from '../lib/data';
-import { forgetSensor, joinHome, removeDevice, savedSensor, startHeartbeat, type HeartbeatStatus, type SensorIdentity } from '../lib/home';
+import { forgetSensor, joinHome, listDevices, removeDevice, savedSensor, startHeartbeat, type DeviceRow, type HeartbeatStatus, type SensorIdentity } from '../lib/home';
 import { clearOutbox, pendingCount, queue, startOutbox } from '../lib/outbox';
 import { supabaseConfigured } from '../lib/supabase';
 import { prototypeFrom, thresholdsFrom, useDetector, type DetectorMachine, type DetectorOutput, type DetectorSound } from '../sensor/useDetector';
@@ -167,6 +168,9 @@ function SensorScreen({ identity, busy, note, onReset }: { identity: SensorIdent
   const [panel, setPanel] = useState<Panel>('none');
   const [now, setNow] = useState(Date.now());
   const [toast, setToast] = useState('');
+  const [devices, setDevices] = useState<DeviceRow[]>([]);
+  const [speech, setSpeech] = useState<SpeechStatus>(getSpeechStatus);
+  useEffect(() => onSpeechStatus(setSpeech), []);
 
   // ── Load + live updates ────────────────────────────────────────────────────
   const reloadItems = useCallback(async () => {
@@ -195,6 +199,7 @@ function SensorScreen({ identity, busy, note, onReset }: { identity: SensorIdent
       .catch((e: Error) => setLoadError(e.message));
     void reloadItems();
     void reloadRules();
+    listDevices(h).then(setDevices).catch(() => {});
     listEventsSince(h, startOfToday())
       .then((rows) => setToday(rows.filter((r) => r.device_id === identity.deviceId)))
       .catch(() => {});
@@ -287,10 +292,19 @@ function SensorScreen({ identity, busy, note, onReset }: { identity: SensorIdent
           data: alert.data,
           ts: new Date(alert.ts).toISOString(),
         });
-        raise({ id, severity, message, subject: namesRef.current[itemIdOf(rule)], createdAt: alert.ts });
+        raise({
+          id,
+          severity,
+          message,
+          subject: namesRef.current[itemIdOf(rule)],
+          createdAt: alert.ts,
+          speak: true, // this phone heard it
+          spokenEn: alertMessage(alert, rule, namesRef.current, 'en'),
+          source: identity.name,
+        });
       }
     },
-    [identity.homeId, identity.deviceId, raise],
+    [identity.homeId, identity.deviceId, identity.name, raise],
   );
 
   const engine = useEngine(identity.deviceId, myRules, onAlerts);
@@ -319,9 +333,12 @@ function SensorScreen({ identity, busy, note, onReset }: { identity: SensorIdent
   const renderRemote = useCallback(
     (row: Parameters<typeof alertText>[0]): BetaalAlert => {
       const { message, subject } = alertText(row, ruleMap, names, lang);
-      return { id: row.id, severity: row.severity, message, subject, createdAt: Date.parse(row.ts) };
+      const mine = row.device_id === identity.deviceId;
+      const source = devices.find((d) => d.id === row.device_id)?.name;
+      const en = alertText(row, ruleMap, names, 'en').message;
+      return { id: row.id, severity: row.severity, message, subject, createdAt: Date.parse(row.ts), speak: mine, spokenEn: en, source };
     },
-    [ruleMap, names, lang],
+    [ruleMap, names, lang, identity.deviceId, devices],
   );
   useHomeAlertSync(identity.homeId, renderRemote);
 
@@ -469,6 +486,11 @@ function SensorScreen({ identity, busy, note, onReset }: { identity: SensorIdent
           </button>
         )}
         {charging === false && <p className="rounded-xl bg-diya/20 p-3 font-bold text-diya">🔌 {t('notCharging')}</p>}
+        {speech === 'blocked' && !settings.silent && (
+          <button type="button" onClick={() => retryBlockedSpeech(VOICE[lang])} className="rounded-xl bg-sindoor p-3 text-left font-bold text-night">
+            {t('voiceBlocked')}
+          </button>
+        )}
         {beat && !beat.ok && <p className="rounded-xl bg-sindoor/20 p-3 font-bold">⚠ {t('heartbeatFail', { msg: beat.message })}</p>}
         {(note || busy) && (
           <p role="status" className="rounded-xl bg-dusk px-4 py-2 font-bold text-jade">
@@ -509,7 +531,11 @@ function SensorScreen({ identity, busy, note, onReset }: { identity: SensorIdent
             <button
               type="button"
               disabled={det.modelState !== 'ready' || det.status === 'starting'}
-              onClick={() => void det.start()}
+              onClick={() => {
+                // Inside the tap: lets this phone speak later alerts without a tap (Android Chrome rule).
+                unlockSpeech(t('voiceHello'), VOICE[lang]);
+                void det.start();
+              }}
               className="mt-2 h-16 w-full max-w-sm rounded-2xl bg-ghost text-2xl font-bold text-night disabled:opacity-40"
             >
               {det.status === 'starting' ? t('starting') : t('startListening')}
@@ -668,9 +694,25 @@ function SensorScreen({ identity, busy, note, onReset }: { identity: SensorIdent
                 </button>
               )}
             </div>
+            <div className="flex flex-col gap-2 rounded-xl bg-night p-3">
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-bold">
+                  {t('voiceTitle')}: <span className={speech === 'ready' ? 'text-jade' : speech === 'blocked' ? 'text-sindoor' : 'text-ash'}>{t(`voice_${speech}` as Key)}</span>
+                </span>
+                <button type="button" onClick={() => unlockSpeech(t('voiceHello'), VOICE[lang])} className="h-11 rounded-lg border border-ghost px-3 font-bold text-ghost">
+                  {t('testVoice')}
+                </button>
+              </div>
+              {!hasVoiceFor(VOICE[lang]) && lang !== 'en' && <p className="text-sm text-diya">{t('noVoiceForLang', { lang: LANG_NAMES[lang] })}</p>}
+              <p className="text-sm text-ash">{t('voiceOnlyHere')}</p>
+              {listening && <p className="font-mono text-xs text-ash">{t('perfLine', { ms: det.perf.ms, dropped: det.perf.dropped })}</p>}
+            </div>
             <button
               type="button"
-              onClick={() => raise({ id: crypto.randomUUID(), severity: 'warning', message: t('testAlertMsg'), subject: 'Betaal', createdAt: Date.now() })}
+              onClick={() => {
+                unlockSpeech(' ', VOICE[lang]);
+                raise({ id: crypto.randomUUID(), severity: 'warning', message: t('testAlertMsg'), subject: 'Betaal', createdAt: Date.now(), source: identity.name });
+              }}
               className="h-12 rounded-xl border border-ash/40 font-bold"
             >
               {t('testAlert')}

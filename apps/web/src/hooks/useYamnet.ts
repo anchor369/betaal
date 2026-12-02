@@ -37,6 +37,8 @@ export interface UseYamnetReturn {
   activeBackend: string | null
   loadModel: () => void
   infer: (frame: Float32Array) => YamnetResult | null
+  /** Non-blocking embedding-only inference (sensor). */
+  inferEmbedding: (frame: Float32Array) => Promise<{ embedding: Float32Array; inferenceMs: number } | null>
 }
 
 export function useYamnet(): UseYamnetReturn {
@@ -57,7 +59,7 @@ export function useYamnet(): UseYamnetReturn {
     setLoadProgress(0)
     setErrorMessage(null)
 
-    // Backend selection — WebGL preferred, CPU fallback
+    // Backend selection â€” WebGL preferred, CPU fallback
     try {
       await tf.setBackend("webgl")
       await tf.ready()
@@ -85,8 +87,8 @@ export function useYamnet(): UseYamnetReturn {
         })
         console.log("[useYamnet] Loaded from IndexedDB cache")
       } catch {
-        // Cache miss — fetch from public/
-        console.log("[useYamnet] Cache miss — loading from /models/yamnet/model.json")
+        // Cache miss â€” fetch from public/
+        console.log("[useYamnet] Cache miss â€” loading from /models/yamnet/model.json")
         model = await tf.loadGraphModel(YAMNET_URL, {
           onProgress: (f) => setLoadProgress(Math.round(f * 100)),
         })
@@ -170,6 +172,33 @@ export function useYamnet(): UseYamnetReturn {
     return { scores, embedding, inferenceMs }
   }, [])
 
+  /**
+   * Embedding only, without blocking the main thread: `data()` waits for the GPU
+   * asynchronously, where `dataSync()` would freeze the page (and the alert flash)
+   * on a phone. Used by the sensor; the spike page keeps the synchronous `infer`.
+   */
+  const inferEmbedding = useCallback(async (frame: Float32Array): Promise<{ embedding: Float32Array; inferenceMs: number } | null> => {
+    const model = modelRef.current
+    if (!model) return null
+    const t0 = performance.now()
+    const input = tf.tensor1d(frame)
+    let raw: tf.Tensor | null = null
+    let out: tf.Tensor | null = null
+    try {
+      raw = model.execute(input, OUT_EMBED) as tf.Tensor
+      out = raw.shape.length === 2 && raw.shape[0] != null && raw.shape[0] > 1 ? tf.mean(raw, 0) : raw
+      const embedding = new Float32Array(await out.data())
+      return { embedding, inferenceMs: performance.now() - t0 }
+    } catch (err) {
+      setInferError(err instanceof Error ? err.message : String(err))
+      return null
+    } finally {
+      input.dispose()
+      if (out && out !== raw) out.dispose()
+      raw?.dispose()
+    }
+  }, [])
+
   useEffect(() => {
     return () => {
       modelRef.current?.dispose()
@@ -177,5 +206,5 @@ export function useYamnet(): UseYamnetReturn {
     }
   }, [])
 
-  return { loadState, loadProgress, errorMessage, inferError, activeBackend, loadModel, infer }
+  return { loadState, loadProgress, errorMessage, inferError, activeBackend, loadModel, infer, inferEmbedding }
 }

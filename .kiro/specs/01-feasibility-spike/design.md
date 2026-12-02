@@ -6,28 +6,28 @@ A single page at `/spike` in `apps/web`. Detection math lives in `packages/core/
 ## Architecture
 ```
 Mic --? AudioContext({ sampleRate: 16000 })
-         ¦
+         Â¦
          +--? AudioWorklet (pcm-capture-processor)
-         ¦         ¦
-         ¦    GainNode(gain=0) --? destination   ? keeps Chrome worklet running
-         ¦         ¦
-         ¦    synchronous stateful linear resampler
-         ¦    (only when ctx.sampleRate ? 16000; carries fracOffset between chunks)
-         ¦         ¦
-         ¦    15600-sample frames @ 16 kHz  (hop 8000 = 0.5 s)
-         ¦         ¦
-         ¦    YAMNet (tfjs, tf.tensor1d input, outputs by name)
-         ¦    WebGL backend ? CPU fallback; active backend shown in UI
-         ¦         ¦
-         ¦    embedding (1024-d) + scores (521)
-         ¦         ¦
-         ¦    packages/core/detect/background.ts
-         ¦    shouldFire(embedding, proto, threshold, background, margin=0.05)
-         ¦         ¦
-         ¦    packages/core/detect/debounce.ts (2-frame, 1 s release)
-         ¦         ?
-         ¦    sound_detected events + counts
-         ¦
+         Â¦         Â¦
+         Â¦    GainNode(gain=0) --? destination   ? keeps Chrome worklet running
+         Â¦         Â¦
+         Â¦    synchronous stateful linear resampler
+         Â¦    (only when ctx.sampleRate ? 16000; carries fracOffset between chunks)
+         Â¦         Â¦
+         Â¦    15600-sample frames @ 16 kHz  (hop 8000 = 0.5 s)
+         Â¦         Â¦
+         Â¦    YAMNet (tfjs, tf.tensor1d input, outputs by name)
+         Â¦    WebGL backend ? CPU fallback; active backend shown in UI
+         Â¦         Â¦
+         Â¦    embedding (1024-d) + scores (521)
+         Â¦         Â¦
+         Â¦    packages/core/detect/background.ts
+         Â¦    shouldFire(embedding, proto, threshold, background, margin=0.05)
+         Â¦         Â¦
+         Â¦    packages/core/detect/debounce.ts (2-frame, 1 s release)
+         Â¦         ?
+         Â¦    sound_detected events + counts
+         Â¦
          +--? AnalyserNode --? level meter (RAF loop)
 
 devicemotion --? packages/core/detect/rms.ts (2 s window) --? hysteresis.ts --? RUNNING / IDLE
@@ -47,14 +47,14 @@ devicemotion --? packages/core/detect/rms.ts (2 s window) --? hysteresis.ts --? 
 After tapping "Record sample", a **3-second countdown** begins. All YAMNet frames arriving during the window are collected. When the window closes, the frame with the highest L2 energy is selected as the sample. This avoids capturing stale pre-tap audio.
 
 ## YAMNet inference (updated)
-- Input tensor: `tf.tensor1d(frame)` — rank-1 shape `[-1]` matching the model signature `waveform:0`
+- Input tensor: `tf.tensor1d(frame)` â€” rank-1 shape `[-1]` matching the model signature `waveform:0`
 - Outputs requested by name: `['Identity:0', 'Identity_1:0']` ? scores shape `[-1, 521]`, embeddings shape `[-1, 1024]`
 - When output has >1 row, all rows are averaged via `tf.mean(tensor, 0)`
 - `model.execute` wrapped in try/catch; `inferError` surfaced in UI
 - Backend: WebGL preferred; on failure falls back to CPU; active backend shown as badge
 
 ## Audio resampling (updated)
-`AudioContext({ sampleRate: 16000 })` is requested first. If the browser honours it, the worklet output is already 16 kHz — no resampling. If the actual `sampleRate` differs, a **synchronous stateful linear resampler** in `useAudioFramer` handles conversion between chunks by carrying a `fracOffset` state variable. No `OfflineAudioContext` per chunk.
+`AudioContext({ sampleRate: 16000 })` is requested first. If the browser honours it, the worklet output is already 16 kHz â€” no resampling. If the actual `sampleRate` differs, a **synchronous stateful linear resampler** in `useAudioFramer` handles conversion between chunks by carrying a `fracOffset` state variable. No `OfflineAudioContext` per chunk.
 
 The worklet node is connected through `GainNode(gain=0)` to `ctx.destination` so Chrome always keeps the worklet running even with no audible output.
 
@@ -66,7 +66,7 @@ sim(embedding, prototype) >= threshold  AND  sim(embedding, prototype) - sim(emb
 A "Re-learn background" button re-triggers the 5 s collection. While background is not yet collected, the simpler threshold-only condition is used as fallback.
 
 ## Property tests (fast-check)
-1. `cosine(a, a) ˜ 1` for any non-zero vector; `cosine(a, b) == cosine(b, a)`; result always in [-1, 1].
+1. `cosine(a, a) Ëœ 1` for any non-zero vector; `cosine(a, b) == cosine(b, a)`; result always in [-1, 1].
 2. Prototype threshold is always within [0.5, 0.95].
 3. Debounce: for ANY sequence, fired events = rising edges; never two fires without =1 s sub-threshold gap.
 4. Hysteresis: for ANY RMS sequence, state never flips RUNNING?IDLE?RUNNING within less than (offHold + onHold) ms; constant input never causes flicker.

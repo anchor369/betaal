@@ -99,6 +99,7 @@ export function AlertTakeover({ labels = LABEL, gotIt = 'Got it', more = (n) => 
       <div className="flex flex-col items-center gap-6 text-center">
         <Icon severity={severity} />
         {current.subject && <p className="text-2xl font-bold uppercase">{current.subject}</p>}
+        {current.source && <p className="text-lg font-bold opacity-80">📍 {current.source}</p>}
         <p id="betaal-alert-text" aria-live="assertive" className="font-heading text-4xl font-bold leading-tight sm:text-5xl">
           {current.message}
         </p>
