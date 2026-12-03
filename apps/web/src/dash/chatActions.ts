@@ -1,0 +1,175 @@
+import type { Key } from '../i18n';
+import { sendCommand } from '../lib/commands';
+import { setDevicePrefs, updateHome, updateSound } from '../lib/data';
+import { DEFAULT_ESCALATION, fmtMinutes } from '../lib/guardian';
+import { renameDevice } from '../lib/home';
+import { isVibe, readySound, VIBES, type VibeKey } from '../lib/readySounds';
+import { devicePrefsOf, type HomeData } from './HomeData';
+import { setReadySound } from './ReadySounds';
+
+/**
+ * Things the chat can DO (with a confirm button), so nobody has to find the right setting.
+ * Gemini only proposes an action with ids from the lists it was given; this file checks every
+ * field against the home's real data, writes the sentence the person confirms, and runs it.
+ */
+
+export type ChatAction =
+  | { kind: 'snooze'; soundId: string; minutes: number }
+  | { kind: 'quiet'; on: boolean; start: number; end: number }
+  | { kind: 'rename'; deviceId: string; name: string }
+  | { kind: 'speak'; deviceId: string; mode: 'never' | 'heard' | 'all' }
+  | { kind: 'vibe'; soundId: string; vibe: VibeKey }
+  | { kind: 'ready'; key: string; on: boolean }
+  | { kind: 'routine'; soundId: string; by: number; label: string }
+  | { kind: 'escalate'; on: boolean; minutes: number }
+  | { kind: 'teach'; deviceId: string; name: string }
+  | { kind: 'sensitivity'; soundId: string; direction: 'picky' | 'eager' };
+
+type T = (k: Key, v?: Record<string, string | number>) => string;
+
+const hhmm = (v: unknown): number | null => {
+  if (typeof v !== 'string') return null;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(v.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const mi = Number(m[2]);
+  return h < 24 && mi < 60 ? h * 60 + mi : null;
+};
+const str = (v: unknown, max = 40) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+
+/** A safe action from Gemini's candidate, or a question to ask (what was missing). */
+export function parseAction(c: Record<string, unknown>, h: HomeData, t: T): ChatAction | { ask: string } {
+  const sound = typeof c.soundId === 'string' ? h.sounds.find((s) => s.id === c.soundId) : undefined;
+  const betaal = typeof c.deviceId === 'string' ? h.sensors.find((d) => d.id === c.deviceId) : undefined;
+  const on = c.onOff !== 'off';
+  const needSound = { ask: t('actNeedSound') };
+  const needBetaal = { ask: t('actNeedBetaal') };
+  switch (c.action) {
+    case 'snooze_sound':
+      if (!sound) return needSound;
+      return { kind: 'snooze', soundId: sound.id, minutes: Math.min(24 * 60, Math.max(5, Number(c.minutes) || 60)) };
+    case 'quiet_hours': {
+      const start = hhmm(c.from) ?? 22 * 60;
+      const end = hhmm(c.to) ?? 7 * 60;
+      return { kind: 'quiet', on, start, end };
+    }
+    case 'rename_betaal': {
+      const name = str(c.name);
+      if (!betaal) return needBetaal;
+      if (!name) return { ask: t('actNeedName') };
+      return { kind: 'rename', deviceId: betaal.id, name };
+    }
+    case 'speak_mode':
+      if (!betaal) return needBetaal;
+      return { kind: 'speak', deviceId: betaal.id, mode: c.mode === 'never' || c.mode === 'all' ? c.mode : 'heard' };
+    case 'vibration':
+      if (!sound) return needSound;
+      return { kind: 'vibe', soundId: sound.id, vibe: isVibe(c.vibe) ? c.vibe : 'double' };
+    case 'ready_sound':
+      if (!readySound(String(c.readyKey))) return { ask: t('actNeedReady') };
+      return { kind: 'ready', key: String(c.readyKey), on };
+    case 'routine': {
+      if (!sound) return needSound;
+      const by = hhmm(c.time);
+      if (by === null) return { ask: t('actNeedTime') };
+      return { kind: 'routine', soundId: sound.id, by, label: str(c.name, 60) ?? t('routineDefaultLabel', { name: sound.name }) };
+    }
+    case 'escalation':
+      return { kind: 'escalate', on, minutes: [2, 5, 10, 15].reduce((best, m) => (Math.abs(m - (Number(c.minutes) || 5)) < Math.abs(best - (Number(c.minutes) || 5)) ? m : best), 5) };
+    case 'teach': {
+      const name = str(c.name);
+      if (!betaal) return needBetaal;
+      if (!name) return { ask: t('actNeedName') };
+      return { kind: 'teach', deviceId: betaal.id, name };
+    }
+    case 'sensitivity':
+      if (!sound) return needSound;
+      return { kind: 'sensitivity', soundId: sound.id, direction: c.direction === 'eager' ? 'eager' : 'picky' };
+    default:
+      return { ask: t('chatRephrase') };
+  }
+}
+
+/** The sentence the person confirms: written by the app from checked data, never by the model. */
+export function describeAction(a: ChatAction, h: HomeData, t: T, lang: 'en' | 'hi' | 'kn'): string {
+  const sound = (id: string) => h.names[id] ?? '?';
+  const dev = (id: string) => h.devices.find((d) => d.id === id)?.name ?? '?';
+  switch (a.kind) {
+    case 'snooze':
+      return t('actSnooze', { name: sound(a.soundId), min: a.minutes });
+    case 'quiet':
+      return a.on ? t('actQuietOn', { from: fmtMinutes(a.start), to: fmtMinutes(a.end) }) : t('actQuietOff');
+    case 'rename':
+      return t('actRename', { old: dev(a.deviceId), name: a.name });
+    case 'speak':
+      return t('actSpeak', { name: dev(a.deviceId), mode: t(a.mode === 'never' ? 'speakNever' : a.mode === 'all' ? 'speakAll' : 'speakHeard') });
+    case 'vibe':
+      return t('actVibe', { name: sound(a.soundId), vibe: VIBES[a.vibe].name[lang] });
+    case 'ready':
+      return t(a.on ? 'actReadyOn' : 'actReadyOff', { name: readySound(a.key)!.name[lang] });
+    case 'routine':
+      return t('actRoutine', { label: a.label, name: sound(a.soundId), time: fmtMinutes(a.by) });
+    case 'escalate':
+      return a.on ? t('actEscOn', { min: a.minutes }) : t('actEscOff');
+    case 'teach':
+      return t('actTeach', { betaal: dev(a.deviceId), name: a.name });
+    case 'sensitivity':
+      return t(a.direction === 'picky' ? 'actPicky' : 'actEager', { name: sound(a.soundId) });
+  }
+}
+
+/** Do it. Returns the success sentence; throws with a readable message on failure. */
+export async function runAction(a: ChatAction, h: HomeData, t: T, lang: 'en' | 'hi' | 'kn'): Promise<string> {
+  const homeId = h.homeId!;
+  const prefs = h.home?.prefs ?? {};
+  switch (a.kind) {
+    case 'snooze':
+      await updateSound(a.soundId, { snoozed_until: new Date(Date.now() + a.minutes * 60_000).toISOString() });
+      await h.reload('items');
+      break;
+    case 'quiet':
+      await updateHome(homeId, { prefs: { ...prefs, quiet: { on: a.on, start: a.start, end: a.end } } });
+      await h.reload('home');
+      break;
+    case 'rename':
+      await renameDevice(a.deviceId, a.name);
+      await h.reload('devices');
+      break;
+    case 'speak': {
+      const d = h.devices.find((x) => x.id === a.deviceId);
+      await setDevicePrefs(a.deviceId, { ...devicePrefsOf(d, 'sensor'), speak: a.mode } as unknown as Record<string, unknown>);
+      await h.reload('devices');
+      break;
+    }
+    case 'vibe':
+      await updateSound(a.soundId, { vibe: a.vibe });
+      await h.reload('items');
+      break;
+    case 'ready':
+      await setReadySound(h, readySound(a.key)!, a.on, lang);
+      break;
+    case 'routine': {
+      const routines = [...(prefs.routines ?? []), { id: crypto.randomUUID(), label: a.label, soundIds: [a.soundId], by: a.by, days: [], on: true }];
+      await updateHome(homeId, { prefs: { ...prefs, routines } });
+      await h.reload('home');
+      break;
+    }
+    case 'escalate':
+      await updateHome(homeId, { prefs: { ...prefs, escalate: { ...(prefs.escalate ?? DEFAULT_ESCALATION), on: a.on, afterMin: a.minutes } } });
+      await h.reload('home');
+      if (a.on && !h.home?.ntfy_topic) return `${t('actDone')} ${t('escNeedTopic')}`;
+      break;
+    case 'teach':
+      await sendCommand(homeId, { type: 'teach', deviceId: a.deviceId, name: a.name });
+      return t('actTeachSent', { betaal: h.devices.find((d) => d.id === a.deviceId)?.name ?? '?' });
+    case 'sensitivity': {
+      const s = h.sounds.find((x) => x.id === a.soundId)!;
+      const [lo, hi] = s.builtin ? [0.15, 0.85] : [0.55, 0.95];
+      const next = Math.min(hi, Math.max(lo, s.threshold + (a.direction === 'picky' ? 0.04 : -0.04)));
+      await updateSound(s.id, { threshold: Math.round(next * 100) / 100 });
+      await h.reload('items');
+      break;
+    }
+  }
+  return t('actDone');
+}

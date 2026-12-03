@@ -27,7 +27,10 @@ import {
 } from '../lib/data';
 import { findHome, listDevices, myRole, savedSensor, startHeartbeat, type DeviceRow, type SensorIdentity } from '../lib/home';
 import { fuseSoundEvents } from './stats';
+import { isVibe, VIBES } from '../lib/readySounds';
 import { supabaseConfigured } from '../lib/supabase';
+import { useGuardianRunner } from '../alerts/useGuardianRunner';
+import { isOnline } from '../lib/home';
 
 /**
  * Everything the dashboard pages show, loaded once and kept live with Supabase realtime
@@ -239,12 +242,21 @@ export function HomeDataProvider({ children }: { children: ReactNode }) {
         source: devices.find((d) => d.id === row.device_id)?.name,
         group: row.rule_id ?? undefined,
         roomId: row.device_id ?? undefined,
+        vibe: (() => {
+          const sid = rule && 'soundId' in rule ? rule.soundId : null;
+          const v = sid ? sounds.find((x) => x.id === sid)?.vibe : null;
+          return isVibe(v) ? VIBES[v].pattern : undefined;
+        })(),
         spokenEn: rule ? alertText(row, ruleMap, names, 'en').message : undefined,
       };
     },
-    [ruleMap, names, lang, devices],
+    [ruleMap, names, lang, devices, sounds],
   );
   useHomeAlertSync(homeId, render);
+
+  // With no Betaal online, an open dashboard runs Routine Guardian and escalation instead.
+  const noBetaalOnline = !sensors.some((d) => isOnline(d.last_seen, now));
+  useGuardianRunner({ active: status === 'ready' && noBetaalOnline, homeId, home, sounds, names });
 
   const ack = useCallback(async (id: string) => {
     setAlerts((p) => p.map((a) => (a.id === id ? { ...a, acknowledged_at: new Date().toISOString() } : a)));

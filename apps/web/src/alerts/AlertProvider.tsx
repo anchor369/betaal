@@ -112,7 +112,7 @@ export function AlertProvider({ children, sync }: { children: ReactNode; sync?: 
 
     // Screen flash is always on (AlertTakeover). Everything else follows this device's choices.
     const quiet = alert.severity !== 'critical' && inQuietHours(s.quiet);
-    if (s.vibrate) vibrateLoop(p.vibrate, p.cycleGapMs, p.lightTimeoutMs, controller.signal);
+    if (s.vibrate) vibrateLoop(alert.vibe?.length ? alert.vibe : p.vibrate, p.cycleGapMs, p.lightTimeoutMs, controller.signal);
 
     if (s.torch === 'on' && s.torchPref) {
       void requestBlink(p.torch, p.cycleGapMs, p.lightTimeoutMs, controller.signal).then((ok) => {

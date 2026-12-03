@@ -10,15 +10,18 @@ export function TeachPanel({
   capture,
   onSave,
   existingName,
+  initialName,
 }: {
   capture: () => Promise<Float32Array | null>;
   onSave: (name: string, samples: Float32Array[]) => Promise<void>;
+  /** Name suggested by the dashboard ("teach Doorbell on the Kitchen Betaal"). */
+  initialName?: string;
   /** Adding samples to a sound the home already knows: one recording is enough. */
   existingName?: string;
 }) {
   const { t } = useI18n();
   const need = existingName ? 1 : 3;
-  const [name, setName] = useState(existingName ?? '');
+  const [name, setName] = useState(existingName ?? initialName ?? '');
   const [samples, setSamples] = useState<Float32Array[]>([]);
   const [recording, setRecording] = useState(false);
   const [msg, setMsg] = useState('');

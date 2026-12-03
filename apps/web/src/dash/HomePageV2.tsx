@@ -5,6 +5,7 @@ import { alertText } from '../lib/alertText';
 import { Button, Empty, Icon, MiniGhost } from '../ui';
 import { costOf, machineUsage } from '../dashboard/usage';
 import { Dollhouse } from './Dollhouse';
+import { RoutinesToday } from './Guardian';
 import { WrongButton } from './Feedback';
 import { useHome } from './HomeData';
 import { PairSheet } from './PairSheet';
@@ -119,6 +120,8 @@ export default function HomePageV2() {
             <p className="text-sm text-haze">{t('tapRoomHint')}</p>
           </Section>
         )}
+
+        <RoutinesToday />
 
         <div className="grid gap-6 md:grid-cols-2">
           <Section title={t('latest')} id="latest-h" action={<Link to="/history" className="press rounded-xl px-3 py-2 font-semibold text-lamp underline">{t('seeHistory')}</Link>}>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { alertMessage } from '@betaal/core';
+import { alertMessage, type Rule } from '@betaal/core';
 import { useAlerts, type BetaalAlert } from '../alerts';
 import { useHomeAlertSync } from '../alerts/supabaseSync';
 import { Ghost } from '../components/Ghost';
@@ -37,11 +37,14 @@ import { AlertPrefsEditor } from '../dash/AlertPrefs';
 import { devicePrefsOf } from '../dash/HomeData';
 import { useTextSize, type TextSize } from '../dash/textSize';
 import { addNegative, raiseThreshold, type Negative } from '../sensor/negatives';
+import { classIndexes, isVibe, VIBES } from '../lib/readySounds';
 import { CalibratePanel, Diagnostics, TeachPanel } from '../sensor/panels';
 import { QrScanner } from '../sensor/QrScanner';
 import { useSingleTab } from '../sensor/singleTab';
 import { prototypeFrom, useDetector, type DetectorMachine, type DetectorOutput, type DetectorSound } from '../sensor/useDetector';
-import { useEngine, type EngineHit } from '../sensor/useEngine';
+import { useHomeBrain, type BrainAlert } from '../sensor/useHomeBrain';
+import { useGuardianRunner } from '../alerts/useGuardianRunner';
+import { listenCommands } from '../lib/commands';
 import { Button, Field, haptic, Icon, inputClass, MiniGhost, Segmented, Sheet, useToast } from '../ui';
 import { SetupNeeded } from './SetupNeeded';
 
@@ -179,7 +182,7 @@ export default function SensorPage() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 type Tab = 'listen' | 'sounds' | 'settings';
-type SheetKind = { kind: 'teach' } | { kind: 'more'; sound: SoundRow } | { kind: 'calibrate' } | null;
+type SheetKind = { kind: 'teach'; name?: string } | { kind: 'more'; sound: SoundRow } | { kind: 'calibrate' } | null;
 
 /** Recent detections kept in memory, so a "Wrong?" from any screen can become a negative example. */
 interface Recent {
@@ -256,14 +259,15 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
       watchTable(h, 'devices', () => void reloadDevices()),
       watchTable<HomeRow>(h, 'homes', () => void getHome(h).then(setHome).catch(() => {})),
     ];
-    const poll = window.setInterval(() => {
+    const poll = window.setInterval(() => void reloadDevices(), 20_000); // keeps brain election fresh if realtime drops
+    const poll2 = window.setInterval(() => {
       void reloadItems();
       void reloadRules();
-      void reloadDevices();
     }, 60_000);
     return () => {
       offs.forEach((off) => off());
       window.clearInterval(poll);
+      window.clearInterval(poll2);
     };
   }, [h, identity.deviceId, reloadItems, reloadRules, reloadNegatives, reloadDevices]);
 
@@ -309,10 +313,6 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
     return n;
   }, [allSounds, allMachines]);
   const ruleMap = useMemo(() => new Map(rules.map((r) => [r.rule.id, r.rule])), [rules]);
-  const myRules = useMemo(() => {
-    const mine = new Set([...mySounds.map((s) => s.id), ...myMachines.map((m) => m.id)]);
-    return rules.map((r) => r.rule).filter((r) => mine.has(itemIdOf(r)));
-  }, [rules, mySounds, myMachines]);
 
   const negatives = useMemo(() => {
     const by = new Map<string, Negative[]>();
@@ -327,7 +327,7 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
     const snoozed = new Set(snoozedKey ? snoozedKey.split(',') : []);
     return mySounds
       .filter((s) => !snoozed.has(s.id))
-      .map((s) => ({ id: s.id, name: s.name, mean: s.mean, threshold: s.threshold, cooldownMs: s.cooldown_ms, negatives: negatives.get(s.id) }));
+      .map((s) => ({ id: s.id, name: s.name, mean: s.mean, threshold: s.threshold, cooldownMs: s.cooldown_ms, negatives: negatives.get(s.id), classes: s.builtin ? classIndexes(s.builtin) : undefined }));
   }, [mySounds, snoozedKey, negatives]);
   const detMachines = useMemo<DetectorMachine[]>(
     () => myMachines.filter((m) => m.on_threshold !== null && m.off_threshold !== null).map((m) => ({ id: m.id, name: m.name, on: m.on_threshold!, off: m.off_threshold! })),
@@ -341,7 +341,6 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
     if (beat?.ok && Math.abs(beat.offsetMs) > 1500) clockOffset.current = beat.offsetMs;
     else if (beat?.ok) clockOffset.current = 0;
   }, [beat]);
-  const serverIso = (ms: number) => new Date(ms + clockOffset.current).toISOString();
 
   // ── Alerts from the engine ─────────────────────────────────────────────────
   const namesRef = useRef(names);
@@ -349,22 +348,33 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
   const langRef = useRef(lang);
   langRef.current = lang;
 
+  const devicesRef = useRef(devices);
+  devicesRef.current = devices;
+  const soundsAllRef = useRef(allSounds);
+  soundsAllRef.current = allSounds;
+  /** The sound's own vibration rhythm, if it has one. */
+  const vibeOf = (rule: Rule | undefined): number[] | undefined => {
+    const sid = rule && 'soundId' in rule ? rule.soundId : null;
+    const v = sid ? soundsAllRef.current.find((x) => x.id === sid)?.vibe : null;
+    return isVibe(v) ? VIBES[v].pattern : undefined;
+  };
+  /** Alerts decided by the home brain (this phone, if it is the brain). */
   const onAlerts = useCallback(
-    (hits: EngineHit[]) => {
-      for (const { alert, rule } of hits) {
-        const id = crypto.randomUUID();
+    (hits: BrainAlert[]) => {
+      for (const { id, alert, rule, deviceId } of hits) {
         const severity = severityFor(rule);
         const message = alertMessage(alert, rule, namesRef.current, langRef.current);
+        const heardBy = deviceId ?? identity.deviceId;
         void queue('alerts', {
-          id,
+          id, // deterministic: a second brain during a split writes the same row
           home_id: identity.homeId,
           rule_id: rule.id,
-          device_id: identity.deviceId,
+          device_id: heardBy,
           kind: alert.kind,
           severity,
           message,
           data: alert.data,
-          ts: serverIso(alert.ts),
+          ts: new Date(alert.ts).toISOString(), // engine times are already server-aligned
         });
         raise({
           id,
@@ -372,22 +382,47 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
           message,
           subject: namesRef.current[itemIdOf(rule)],
           createdAt: alert.ts,
-          speak: true, // this phone heard it
+          speak: heardBy === identity.deviceId, // only the phone that heard it speaks
           spokenEn: alertMessage(alert, rule, namesRef.current, 'en'),
-          source: identity.name,
+          source: devicesRef.current.find((d) => d.id === heardBy)?.name ?? identity.name,
           group: rule.id,
-          roomId: identity.deviceId,
+          roomId: heardBy,
+          vibe: vibeOf(rule),
         });
       }
     },
     [identity.homeId, identity.deviceId, identity.name, raise],
   );
 
-  const engine = useEngine(identity.deviceId, myRules, onAlerts);
+  const allRules = useMemo(() => rules.map((r) => r.rule), [rules]);
+  const brain = useHomeBrain({
+    homeId: identity.homeId,
+    deviceId: identity.deviceId,
+    devices,
+    rules: allRules,
+    machines: allMachines,
+    serverNow: () => Date.now() + clockOffset.current,
+    onAlerts,
+  });
+  // "Teach this sound here", sent from the dashboard's chat.
+  const [teachAsk, setTeachAsk] = useState<string | null>(null);
+  useEffect(
+    () =>
+      listenCommands(identity.homeId, (c) => {
+        if (c.deviceId !== identity.deviceId) return;
+        setTeachAsk(c.name);
+        if ('vibrate' in navigator) navigator.vibrate([200, 100, 200]);
+      }),
+    [identity.homeId, identity.deviceId],
+  );
+
+  // Routine Guardian and escalation run on the brain.
+  useGuardianRunner({ active: brain.isBrain, homeId: identity.homeId, home, sounds: allSounds, names, serverNow: () => Date.now() + clockOffset.current });
   const recent = useRef<Recent[]>([]);
 
   const onEvent = useCallback(
     (e: DetectorOutput) => {
+      const ts = e.ts + clockOffset.current;
       const row: FullEventRow = {
         id: crypto.randomUUID(),
         device_id: identity.deviceId,
@@ -395,17 +430,23 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
         ref_id: e.kind === 'sound' ? e.soundId : e.machineId,
         state: e.kind === 'sound' ? null : e.state,
         confidence: e.kind === 'sound' ? e.confidence : null,
-        ts: serverIso(e.ts),
+        ts: new Date(ts).toISOString(),
       };
       void queue('events', { ...row, home_id: identity.homeId });
       setToday((prev) => [...prev, row]);
-      if (e.kind === 'sound') {
-        if (e.embedding) recent.current = [...recent.current, { eventId: row.id, soundId: e.soundId, ts: e.ts, emb: e.embedding }].slice(-RECENT_MAX);
-        const { embedding: _e, ...plain } = e;
-        engine.feed({ ...plain, deviceId: identity.deviceId });
-      } else engine.feed({ ...e, deviceId: identity.deviceId });
+      if (e.kind === 'sound' && e.embedding) recent.current = [...recent.current, { eventId: row.id, soundId: e.soundId, ts: e.ts, emb: e.embedding }].slice(-RECENT_MAX);
+      // To the home brain: directly if this phone is the brain, and over Broadcast to the others.
+      brain.sendOwn({
+        id: row.id,
+        kind: e.kind === 'sound' ? 'sound' : 'machine',
+        refId: row.ref_id,
+        deviceId: identity.deviceId,
+        confidence: row.confidence,
+        state: e.kind === 'sound' ? null : e.state,
+        ts,
+      });
     },
-    [identity.deviceId, identity.homeId, engine],
+    [identity.deviceId, identity.homeId, brain],
   );
 
   const det = useDetector(detSounds, detMachines, onEvent);
@@ -456,7 +497,7 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
       const mine = row.device_id === identity.deviceId;
       const source = devices.find((d) => d.id === row.device_id)?.name;
       const en = alertText(row, ruleMap, names, 'en').message;
-      return { id: row.id, severity: row.severity, message, subject, createdAt: Date.parse(row.ts), speak: mine, spokenEn: en, source, group: row.rule_id ?? undefined, roomId: row.device_id ?? undefined };
+      return { id: row.id, severity: row.severity, message, subject, createdAt: Date.parse(row.ts), speak: mine, spokenEn: en, source, group: row.rule_id ?? undefined, roomId: row.device_id ?? undefined, vibe: vibeOf(row.rule_id ? ruleMap.get(row.rule_id) : undefined) };
     },
     [ruleMap, names, lang, identity.deviceId, devices],
   );
@@ -527,7 +568,7 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
   const machineState = (m: MachineRow): { state: 'RUNNING' | 'IDLE'; since: number | null } => {
     const live = det.machineLive[m.id];
     if (live) return live;
-    const start = engine.runStart(m.id);
+    const start = brain.runStart(m.id);
     if (start !== null) return { state: 'RUNNING', since: start };
     const lastEv = [...today].reverse().find((e) => e.type === 'machine' && e.ref_id === m.id);
     return { state: lastEv?.state === 'RUNNING' ? 'RUNNING' : 'IDLE', since: lastEv ? Date.parse(lastEv.ts) : null };
@@ -604,6 +645,7 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
           </div>
           <p className={`flex items-center gap-1 text-sm font-bold ${pending > 0 ? 'text-lamp' : beat?.ok ? 'text-mint' : 'text-haze'}`}>
             {pending > 0 ? t('waitingSync', { n: pending }) : beat?.ok ? `● ${t('connectedShort')}` : '…'}
+            {brain.isBrain && <span title={t('brainHint')}> · 🧠</span>}
           </p>
         </header>
 
@@ -626,6 +668,28 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
           </p>
         )}
         {loadError && <p className="rounded-2xl bg-coral/20 p-3">{loadError}</p>}
+        {teachAsk && (
+          <div className="pop-in flex flex-col gap-3 rounded-3xl border-2 border-lamp bg-card p-4">
+            <p className="text-xl font-bold">📢 {t('teachAsked', { name: teachAsk })}</p>
+            <div className="flex gap-2">
+              <Button
+                size="lg"
+                icon={<Icon name="mic" />}
+                onClick={() => {
+                  const n = teachAsk;
+                  setTeachAsk(null);
+                  setTab('sounds');
+                  void openSheet({ kind: 'teach', name: n });
+                }}
+              >
+                {t('teachStart')}
+              </Button>
+              <Button variant="quiet" onClick={() => setTeachAsk(null)}>
+                {t('cancel')}
+              </Button>
+            </div>
+          </div>
+        )}
 
         {tab === 'listen' && (
           <>
@@ -727,9 +791,12 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
                     {st?.last ? t('lastHeard', { ago: ago(st.last, now) }) : t('neverHeard')} · {t('heardToday', { n: st?.count ?? 0 })}
                   </p>
                   {taughtElsewhere && <p className="text-sm text-mint">{t('learnedFrom', { name: taughtElsewhere })}</p>}
-                  <Button size="sm" variant="secondary" className="self-start" icon={<Icon name="plus" size={18} />} onClick={() => void openSheet({ kind: 'more', sound: s })}>
-                    {t('addSample')}
-                  </Button>
+                  {!s.builtin && (
+                    <Button size="sm" variant="secondary" className="self-start" icon={<Icon name="plus" size={18} />} onClick={() => void openSheet({ kind: 'more', sound: s })}>
+                      {t('addSample')}
+                    </Button>
+                  )}
+                  {s.builtin && <p className="text-sm text-mint">{t('readyMadeNote')}</p>}
                   {listening && sim !== undefined && (
                     <div className="relative h-2.5 rounded-full bg-sky" aria-hidden="true">
                       <div className="h-full rounded-full bg-mint/80 transition-[width] duration-150" style={{ width: `${Math.max(0, Math.min(100, sim * 100))}%` }} />
@@ -811,6 +878,7 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
               >
                 {t('testAlert')}
               </Button>
+              <p className="text-sm text-haze">{brain.isBrain ? t('brainHere') : brain.brainName ? t('brainThere', { name: brain.brainName }) : t('brainNone')}</p>
               {listening && <p className="font-mono text-xs text-haze">{t('perfLine', { ms: det.perf.ms, dropped: det.perf.dropped })}</p>}
               {beat?.ok && Math.abs(beat.offsetMs) > 5_000 && <p className="text-sm text-lamp">{t('clockOff', { s: Math.round(beat.offsetMs / 1000) })}</p>}
             </div>
@@ -858,9 +926,10 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
       <Sheet open={sheet?.kind === 'teach' || sheet?.kind === 'more'} onClose={() => setSheet(null)} title={sheet?.kind === 'more' ? t('addSampleTo', { name: sheet.sound.name }) : t('teachTitle')}>
         {(sheet?.kind === 'teach' || sheet?.kind === 'more') && (
           <TeachPanel
-            key={sheet.kind === 'more' ? sheet.sound.id : 'new'}
+            key={sheet.kind === 'more' ? sheet.sound.id : `new:${sheet.name ?? ''}`}
             capture={det.captureSample}
             existingName={sheet.kind === 'more' ? sheet.sound.name : undefined}
+            initialName={sheet.kind === 'teach' ? sheet.name : undefined}
             onSave={async (soundName, samples) => {
               if (sheet.kind === 'more') {
                 const s = sheet.sound;

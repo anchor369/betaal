@@ -34,6 +34,8 @@ export interface DetectorSound {
   cooldownMs: number;
   /** Wrong-alert examples for this sound (embeddings, never audio). */
   negatives?: Negative[];
+  /** Ready-made sound: YAMNet class indexes; fires on their score instead of a taught mean. */
+  classes?: number[];
 }
 
 export interface DetectorMachine {
@@ -116,7 +118,7 @@ export function useDetector(sounds: DetectorSound[], machines: DetectorMachine[]
    * One frame of analysis. Runs after the (async) embedding is ready.
    * `at` is when the frame arrived, so event times are not skewed by inference time.
    */
-  const analyse = useCallback((emb: Float32Array, r: number, at: number) => {
+  const analyse = useCallback((emb: Float32Array, r: number, at: number, scores?: Float32Array) => {
     const now = at;
 
     // Background noise model: averaged over the first seconds of listening.
@@ -149,13 +151,22 @@ export function useDetector(sounds: DetectorSound[], machines: DetectorMachine[]
     // Matching
     const next: Record<string, number> = {};
     for (const s of soundsRef.current) {
-      const mean = meanFor(s);
-      if (mean.length !== emb.length) continue;
-      const sim = cosine(emb, mean);
+      let sim: number;
+      let pass: boolean;
+      if (s.classes?.length) {
+        // Ready-made: YAMNet's own score for the sound's classes.
+        if (!scores) continue;
+        sim = Math.max(...s.classes.map((i) => scores[i] ?? 0));
+        pass = sim >= s.threshold;
+      } else {
+        const mean = meanFor(s);
+        if (mean.length !== emb.length) continue;
+        sim = cosine(emb, mean);
+        const bg = bgMeanRef.current;
+        const base = bg ? shouldFire(emb, mean, s.threshold, bg) : sim >= s.threshold;
+        pass = s.negatives?.length ? matchWithNegatives(emb, mean, s.threshold, s.negatives, base).fire : base;
+      }
       next[s.id] = sim;
-      const bg = bgMeanRef.current;
-      const base = bg ? shouldFire(emb, mean, s.threshold, bg) : sim >= s.threshold;
-      const pass = s.negatives?.length ? matchWithNegatives(emb, mean, s.threshold, s.negatives, base).fire : base;
       const prev = debounceRef.current.get(s.id) ?? initialDebounceState(s.cooldownMs);
       const { state, fired } = debounceStep(prev, pass ? 1 : 0, 0.5, now, s.cooldownMs);
       debounceRef.current.set(s.id, state);
@@ -183,7 +194,7 @@ export function useDetector(sounds: DetectorSound[], machines: DetectorMachine[]
           const p = perfRef.current;
           p.ms = p.frames === 0 ? result.inferenceMs : p.ms * 0.8 + result.inferenceMs * 0.2;
           p.frames++;
-          analyse(result.embedding, job.r, job.at);
+          analyse(result.embedding, job.r, job.at, result.scores);
         }
         job = pendingRef.current;
         pendingRef.current = null;

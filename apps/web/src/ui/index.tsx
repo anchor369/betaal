@@ -213,9 +213,14 @@ export function Switch({ checked, onChange, label, hint, disabled }: { checked: 
   );
 }
 
-export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
+export function Segmented<T extends string>({ value, options, onChange, label, scroll }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string; scroll?: boolean }) {
   return (
-    <div role="radiogroup" aria-label={label} className="grid gap-1 rounded-2xl bg-sky p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className={scroll ? 'flex w-max min-w-full gap-1 rounded-2xl bg-sky p-1' : 'grid gap-1 rounded-2xl bg-sky p-1'}
+      style={scroll ? undefined : { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+    >
       {options.map((o) => (
         <button
           key={o.value}
@@ -226,7 +231,8 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
             haptic();
             onChange(o.value);
           }}
-          className={`press min-h-12 rounded-xl px-2 text-base font-bold leading-tight ${value === o.value ? 'bg-lamp text-sky' : 'text-haze'}`}
+          ref={scroll && value === o.value ? (el) => el?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) : undefined}
+          className={`press min-h-12 rounded-xl text-base font-bold leading-tight ${scroll ? 'flex-1 shrink-0 whitespace-nowrap px-4' : 'px-2'} ${value === o.value ? 'bg-lamp text-sky' : 'text-haze'}`}
         >
           {o.label}
         </button>

@@ -22,6 +22,8 @@ export interface BetaalAlert {
   source?: string;
   /** Alerts with the same group (the rule id) merge into one card: "Doorbell ×3". */
   group?: string;
+  /** This sound's own vibration rhythm (ms on/off), so it can be told apart without looking. */
+  vibe?: number[];
   /** How many alerts this card stands for (set by the provider when merging). */
   count?: number;
   /** Room (Betaal) id where it happened, so the house can light that room. */

@@ -96,7 +96,7 @@ const RESPONSE_JSON_SCHEMA = {
 const CHAT_JSON_SCHEMA = {
   type: "object",
   properties: {
-    intent: { type: "string", enum: ["rule", "question", "clarify", "chat"] },
+    intent: { type: "string", enum: ["rule", "question", "action", "clarify", "chat"] },
     kind: RESPONSE_JSON_SCHEMA.properties.kind,
     soundId: { type: "string" },
     machineId: { type: "string" },
@@ -104,7 +104,22 @@ const CHAT_JSON_SCHEMA = {
     resetAfterMinutes: { type: "integer" },
     maxMinutes: { type: "integer" },
     expectedMinutes: { type: "integer" },
-    topic: { type: "string", enum: ["times_heard", "last_heard", "run_time", "cost", "alerts", "summary"] },
+    topic: { type: "string", enum: ["times_heard", "last_heard", "run_time", "cost", "alerts", "summary", "betaals"] },
+    action: {
+      type: "string",
+      enum: ["snooze_sound", "quiet_hours", "rename_betaal", "speak_mode", "vibration", "ready_sound", "routine", "escalation", "teach", "sensitivity"],
+    },
+    deviceId: { type: "string" },
+    minutes: { type: "integer" },
+    from: { type: "string" },
+    to: { type: "string" },
+    time: { type: "string" },
+    name: { type: "string" },
+    mode: { type: "string", enum: ["never", "heard", "all"] },
+    vibe: { type: "string", enum: ["single", "double", "triple", "long", "heartbeat", "wave", "sos"] },
+    readyKey: { type: "string", enum: ["smoke", "baby", "shout", "glass", "doorbell", "knock", "cooker", "beep", "water", "phone", "dog", "siren"] },
+    onOff: { type: "string", enum: ["on", "off"] },
+    direction: { type: "string", enum: ["picky", "eager"] },
     itemId: { type: "string" },
     period: { type: "string", enum: ["today", "yesterday", "week", "month"] },
     clarify: { type: "string" },
@@ -119,6 +134,15 @@ const CHAT_INSTRUCTION = [
   "Reply with ONE JSON object. Choose intent:",
   "- rule: the user wants to be told about something in future. Add the rule fields exactly as described below (kind, soundId or machineId, count, resetAfterMinutes, maxMinutes, expectedMinutes).",
   "- question: the user asks about what happened. Set topic (times_heard, last_heard, run_time, cost, alerts, summary), itemId when it is about one listed item, and period (today, yesterday, week, month; default today). NEVER put numbers or facts about the home in reply: the app computes them.",
+  "- action: the user wants to CHANGE a setting now (not a future alert). Set action and its fields:",
+  "  snooze_sound (soundId, minutes); quiet_hours (onOff, from and to as HH:MM 24h); rename_betaal (deviceId, name);",
+  "  speak_mode (deviceId, mode never|heard|all: whether that phone speaks alerts aloud); vibration (soundId, vibe: single|double|triple|long|heartbeat|wave|sos);",
+  "  ready_sound (readyKey, onOff: switch a ready-made sound that needs no teaching: smoke, baby, shout, glass, doorbell, knock, cooker, beep, water, phone, dog, siren);",
+  "  routine (soundId, time HH:MM, name: watch that this sound happens by this time every day, e.g. an elderly parent's morning cooking);",
+  "  escalation (onOff, minutes: send unacknowledged urgent alerts to the family's phones after N minutes);",
+  "  teach (deviceId, name: open the teaching screen on that Betaal phone for a new sound); sensitivity (soundId, direction picky|eager).",
+  "  The app shows a confirm button; never claim it is already done.",
+  "- question with topic betaals: how many Betaal phones, which are online, which one runs the rules.",
   "- clarify: you need one more detail. Put a short question in clarify and put the ids of the 2-4 most likely listed items in options, so the user can tap one.",
   "- chat: greetings, thanks, or help with using Betaal. Put a short, warm reply (max 2 sentences) in reply. Do not claim anything happened in the home.",
   "Earlier turns are given for context. Short answers such as \"the second one\", \"cooker\", \"yes\", \"5\" or \"this one\" answer your last question: combine them with the earlier request.",
@@ -221,11 +245,12 @@ function parseHistory(value: unknown): Turn[] {
   return turns;
 }
 
-function buildChatPrompt(text: string, lang: Lang, sounds: Item[], machines: Item[]): string {
+function buildChatPrompt(text: string, lang: Lang, sounds: Item[], machines: Item[], betaals: Item[]): string {
   return [
     `lang: ${lang}`,
     `sounds: ${JSON.stringify(sounds)}`,
     `machines: ${JSON.stringify(machines)}`,
+    `betaals: ${JSON.stringify(betaals)}`,
     "<message>",
     JSON.stringify(text),
     "</message>",
@@ -352,7 +377,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     contents: chat
       ? [
           ...history.map((t) => ({ role: t.role, parts: [{ text: t.text }] })),
-          { role: "user", parts: [{ text: buildChatPrompt(text, lang, sounds, machines) }] },
+          { role: "user", parts: [{ text: buildChatPrompt(text, lang, sounds, machines, parseItems(body.betaals) ?? []) }] },
         ]
       : [{ role: "user", parts: [{ text: buildUserPrompt(text, lang, sounds, machines) }] }],
     generationConfig: {

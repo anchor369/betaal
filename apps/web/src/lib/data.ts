@@ -5,6 +5,10 @@ import { supabase } from './supabase';
 
 export interface HomePrefs {
   quiet?: { on: boolean; start: number; end: number };
+  /** Routine Guardian: sounds that should happen by a time of day (lib/guardian.ts). */
+  routines?: import('./guardian').Routine[];
+  /** Push unacknowledged alerts to the family's phones after N minutes. */
+  escalate?: import('./guardian').Escalation;
 }
 
 export interface HomeRow {
@@ -14,6 +18,9 @@ export interface HomeRow {
   ntfy_topic: string | null;
   lang: Lang;
   prefs: HomePrefs;
+  /** Saved home-brain state (spec 07, migration 005). */
+  engine_state?: unknown;
+  brain_device?: string | null;
 }
 
 export interface SoundRow {
@@ -29,6 +36,10 @@ export interface SoundRow {
   listen_on?: string[] | null;
   samples?: number;
   snoozed_until?: string | null;
+  /** Ready-made sound key (lib/readySounds.ts), null for taught sounds (migration 007). */
+  builtin?: string | null;
+  /** Vibration rhythm key (lib/readySounds.ts VIBES), null = by urgency (migration 007). */
+  vibe?: string | null;
 }
 
 export interface MachineRow {
@@ -125,7 +136,7 @@ export async function saveSound(row: Omit<SoundRow, 'created_at'>): Promise<void
   fail(error);
 }
 
-export async function updateSound(id: string, patch: Partial<Pick<SoundRow, 'name' | 'threshold' | 'listen_on' | 'snoozed_until' | 'mean' | 'samples'>>): Promise<void> {
+export async function updateSound(id: string, patch: Partial<Pick<SoundRow, 'name' | 'threshold' | 'listen_on' | 'snoozed_until' | 'mean' | 'samples' | 'vibe'>>): Promise<void> {
   const { error } = await supabase().from('sounds').update(patch).eq('id', id);
   fail(error);
 }
@@ -193,6 +204,26 @@ export async function listAlerts(homeId: string, limit = 30): Promise<AlertRow[]
   const { data, error } = await supabase().from('alerts').select('*').eq('home_id', homeId).order('ts', { ascending: false }).limit(limit);
   fail(error);
   return (data ?? []) as AlertRow[];
+}
+
+/** Insert an alert unless a row with this (deterministic) id exists. True if this call inserted it. */
+export async function insertAlertOnce(row: Omit<AlertRow, 'acknowledged_at'>): Promise<boolean> {
+  const { data, error } = await supabase().from('alerts').upsert(row, { onConflict: 'id', ignoreDuplicates: true }).select('id');
+  fail(error);
+  return (data ?? []).length > 0;
+}
+
+/** Claim the escalation of an alert: true only for the one caller that marked it first. */
+export async function claimEscalation(row: AlertRow, at: number): Promise<boolean> {
+  const { data, error } = await supabase()
+    .from('alerts')
+    .update({ data: { ...(row.data ?? {}), escalated_at: new Date(at).toISOString() } })
+    .eq('id', row.id)
+    .is('acknowledged_at', null)
+    .is('data->>escalated_at', null)
+    .select('id');
+  if (error) return false;
+  return (data ?? []).length > 0;
 }
 
 /** Mark an alert acknowledged for the whole home. Retries once if the row has not synced yet. */

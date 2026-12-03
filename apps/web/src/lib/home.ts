@@ -16,6 +16,8 @@ export interface DeviceRow {
   name: string;
   kind: 'sensor' | 'dashboard';
   last_seen: string;
+  /** Pairing time (migration 005): the oldest online Betaal becomes the home brain. */
+  created_at?: string;
   /** devices.alert_prefs (migration 005); `{}` until someone sets it. */
   alert_prefs?: Record<string, unknown> | null;
 }

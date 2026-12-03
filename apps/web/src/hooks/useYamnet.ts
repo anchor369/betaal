@@ -38,7 +38,7 @@ export interface UseYamnetReturn {
   loadModel: () => void
   infer: (frame: Float32Array) => YamnetResult | null
   /** Non-blocking embedding-only inference (sensor). */
-  inferEmbedding: (frame: Float32Array) => Promise<{ embedding: Float32Array; inferenceMs: number } | null>
+  inferEmbedding: (frame: Float32Array) => Promise<{ embedding: Float32Array; scores: Float32Array; inferenceMs: number } | null>
 }
 
 export function useYamnet(): UseYamnetReturn {
@@ -177,25 +177,33 @@ export function useYamnet(): UseYamnetReturn {
    * asynchronously, where `dataSync()` would freeze the page (and the alert flash)
    * on a phone. Used by the sensor; the spike page keeps the synchronous `infer`.
    */
-  const inferEmbedding = useCallback(async (frame: Float32Array): Promise<{ embedding: Float32Array; inferenceMs: number } | null> => {
+  const inferEmbedding = useCallback(async (frame: Float32Array): Promise<{ embedding: Float32Array; scores: Float32Array; inferenceMs: number } | null> => {
     const model = modelRef.current
     if (!model) return null
     const t0 = performance.now()
     const input = tf.tensor1d(frame)
-    let raw: tf.Tensor | null = null
-    let out: tf.Tensor | null = null
+    const owned: tf.Tensor[] = []
     try {
-      raw = model.execute(input, OUT_EMBED) as tf.Tensor
-      out = raw.shape.length === 2 && raw.shape[0] != null && raw.shape[0] > 1 ? tf.mean(raw, 0) : raw
-      const embedding = new Float32Array(await out.data())
-      return { embedding, inferenceMs: performance.now() - t0 }
+      // Embedding (taught sounds) and the 521 class scores (ready-made sounds) in one pass.
+      const outs = model.execute(input, [OUT_SCORES, OUT_EMBED]) as tf.Tensor[]
+      owned.push(...outs)
+      const rowMean = (t: tf.Tensor) => {
+        if (t.shape.length === 2 && t.shape[0] != null && t.shape[0] > 1) {
+          const m = tf.mean(t, 0)
+          owned.push(m)
+          return m
+        }
+        return t
+      }
+      const [sc, em] = [rowMean(outs[0]!), rowMean(outs[1]!)]
+      const [scores, embedding] = await Promise.all([sc.data(), em.data()])
+      return { embedding: new Float32Array(embedding), scores: new Float32Array(scores), inferenceMs: performance.now() - t0 }
     } catch (err) {
       setInferError(err instanceof Error ? err.message : String(err))
       return null
     } finally {
       input.dispose()
-      if (out && out !== raw) out.dispose()
-      raw?.dispose()
+      owned.forEach((t) => t.dispose())
     }
   }, [])
 

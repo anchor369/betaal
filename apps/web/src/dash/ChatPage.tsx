@@ -6,6 +6,8 @@ import { composerText } from '../rules/composerText';
 import { Button, haptic, Icon, MiniGhost, useToast } from '../ui';
 import { useHome, type HomeData } from './HomeData';
 import { Shell } from './Shell';
+import { describeAction, parseAction, runAction, type ChatAction } from './chatActions';
+import { isOnline } from '../lib/home';
 import { minutesIn, periodRange, rupees, runsOf, type Period } from './stats';
 import { useDictation } from './useDictation';
 
@@ -14,8 +16,10 @@ interface Msg {
   role: 'user' | 'betaal';
   text: string;
   at: number;
-  kind?: 'rule' | 'answer' | 'clarify' | 'chat' | 'error';
+  kind?: 'rule' | 'answer' | 'clarify' | 'chat' | 'error' | 'action';
   rule?: Rule;
+  action?: ChatAction;
+  done?: boolean;
   saved?: boolean;
   options?: { id: string; name: string }[];
   big?: string;
@@ -48,6 +52,17 @@ async function answer(h: HomeData, t: T, dur: (ms: number) => string, topic: str
   const sound = h.sounds.find((s) => s.id === itemId);
   const machine = h.machines.find((m) => m.id === itemId);
   const tariff = h.home?.tariff_per_kwh ?? 7;
+  if (topic === 'betaals') {
+    const list = h.sensors.map((d) => {
+      const on = isOnline(d.last_seen, now);
+      return `${d.name} (${on ? t('ansListening') : t('ansAsleep')})`;
+    });
+    const online = h.sensors.filter((d) => isOnline(d.last_seen, now)).length;
+    const brain = h.devices.find((d) => d.id === h.home?.brain_device)?.name;
+    if (list.length === 0) return { text: t('noBetaalsYet') };
+    return { text: `${t('ansBetaals', { n: list.length, online, list: list.join(', ') })}${brain ? ` ${t('ansBrain', { name: brain })}` : ''}`, big: `${online}/${list.length}` };
+  }
+
   const events: FullEventRow[] = period === 'today' ? h.today : await listEventsBetween(homeId, from, to);
 
   if (topic === 'last_heard') {
@@ -136,7 +151,11 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
     if (m) out.push(t('sugCost', { name: m }));
     if (m) out.push(cs.exampleDone.replace('{machine}', m));
     out.push(t('sugSummary'));
-    return out.slice(0, 4);
+    out.push(t('sugSmoke'));
+    out.push(t('sugQuiet'));
+    if (s) out.push(t('sugVibe', { name: s }));
+    out.push(t('sugBetaals'));
+    return out.slice(0, 7);
   }, [h.sounds, h.machines, t, cs]);
 
   const push = (m: Omit<Msg, 'id' | 'at'>) => setMsgs((p) => [...p, { ...m, id: crypto.randomUUID(), at: Date.now() }]);
@@ -158,7 +177,7 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
         const res = await fetch('/api/compile-rule', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ mode: 'chat', text: said, lang, history, ...items }),
+          body: JSON.stringify({ mode: 'chat', text: said, lang, history, ...items, betaals: h.sensors.slice(0, 20).map((d) => ({ id: d.id, name: d.name })) }),
           signal: ctl.signal,
         });
         body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -175,6 +194,12 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
         const r = finalizeCompiled(cand, items, crypto.randomUUID(), lang);
         if (r.ok) push({ role: 'betaal', kind: 'rule', rule: r.rule, text: describeRule(r.rule, h.names, lang) });
         else push({ role: 'betaal', kind: 'clarify', text: r.question, options: [...items.sounds, ...items.machines].slice(0, 4) });
+      } else if (intent === 'action') {
+        const a = parseAction(c, h, t);
+        if ('ask' in a) {
+          const opts = c.action === 'rename_betaal' || c.action === 'speak_mode' || c.action === 'teach' ? h.sensors.map((d) => ({ id: d.id, name: d.name })) : items.sounds;
+          push({ role: 'betaal', kind: 'clarify', text: a.ask, options: opts.slice(0, 4) });
+        } else push({ role: 'betaal', kind: 'action', action: a, text: describeAction(a, h, t, lang) });
       } else if (intent === 'question') {
         const topic = typeof c.topic === 'string' ? c.topic : 'summary';
         const item = typeof c.itemId === 'string' && h.names[c.itemId] ? c.itemId : undefined;
@@ -193,6 +218,17 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
     }
     setBusy(false);
     inputRef.current?.focus();
+  };
+
+  const doAction = async (m: Msg) => {
+    if (!m.action) return;
+    try {
+      const said = await runAction(m.action, h, t, lang);
+      setMsgs((p) => p.map((x) => (x.id === m.id ? { ...x, done: true } : x)));
+      push({ role: 'betaal', kind: 'chat', text: said });
+    } catch (e) {
+      toast(t('saveFailed', { msg: (e as Error).message }), { tone: 'error' });
+    }
   };
 
   const saveMsgRule = async (m: Msg) => {
@@ -244,6 +280,24 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
                         </Button>
                         <Button size="sm" variant="quiet" onClick={() => void send(t('chatNotRight'))}>
                           {t('notQuite')}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                )}
+                {m.kind === 'action' && m.action && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {m.done ? (
+                      <span className="flex items-center gap-1 font-bold text-mint">
+                        <Icon name="check" size={20} /> {t('actDone')}
+                      </span>
+                    ) : (
+                      <>
+                        <Button size="sm" onClick={() => void doAction(m)}>
+                          {t('actDoIt')}
+                        </Button>
+                        <Button size="sm" variant="quiet" onClick={() => setMsgs((p) => p.map((x) => (x.id === m.id ? { ...x, done: true, text: `${x.text} (${t('cancel')})` } : x)))}>
+                          {t('cancel')}
                         </Button>
                       </>
                     )}

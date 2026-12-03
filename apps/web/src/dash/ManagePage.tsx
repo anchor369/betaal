@@ -10,21 +10,25 @@ import { Button, Empty, Field, Icon, inputClass, Segmented, Sheet, Switch, useTo
 import { useHome } from './HomeData';
 import { PairSheet } from './PairSheet';
 import { RuleFormSheet } from './RuleForm';
+import { ReadySoundsList } from './ReadySounds';
+import { GuardianTab } from './Guardian';
+import { isVibe, previewVibe, VIBES, type VibeKey } from '../lib/readySounds';
 import { Shell } from './Shell';
 
-type Tab = 'sounds' | 'machines' | 'rules' | 'betaals';
+type Tab = 'sounds' | 'machines' | 'rules' | 'guardian' | 'betaals';
 const UNDO_MS = 6_000;
 
 /** Manage everything Betaal knows, from any screen: sounds, machines, rules and Betaal phones. */
 export default function ManagePage() {
   const { t } = useI18n();
   const [params, setParams] = useSearchParams();
-  const tab = (['sounds', 'machines', 'rules', 'betaals'] as const).find((x) => x === params.get('tab')) ?? 'sounds';
+  const tab = (['sounds', 'machines', 'rules', 'guardian', 'betaals'] as const).find((x) => x === params.get('tab')) ?? 'sounds';
   return (
     <Shell title={t('navManage')}>
       <div className="flex flex-col gap-5 pb-8">
-        <div className="-mx-1 overflow-x-auto px-1">
+        <div className="thin-scroll -mx-1 overflow-x-auto px-1">
           <Segmented<Tab>
+            scroll
             label={t('navManage')}
             value={tab}
             onChange={(v) => setParams({ tab: v }, { replace: true })}
@@ -32,6 +36,7 @@ export default function ManagePage() {
               { value: 'sounds', label: t('tabSounds') },
               { value: 'machines', label: t('tabMachines') },
               { value: 'rules', label: t('tabRules') },
+              { value: 'guardian', label: t('tabGuardian') },
               { value: 'betaals', label: t('tabBetaals') },
             ]}
           />
@@ -39,6 +44,7 @@ export default function ManagePage() {
         {tab === 'sounds' && <SoundsTab />}
         {tab === 'machines' && <MachinesTab />}
         {tab === 'rules' && <RulesTab />}
+        {tab === 'guardian' && <GuardianTab />}
         {tab === 'betaals' && <BetaalsTab />}
       </div>
     </Shell>
@@ -115,19 +121,22 @@ function SoundsTab() {
     return m;
   }, [h.sounds, h.today, h.feedback]);
 
-  const list = h.sounds.filter((s) => !hidden.has(s.id));
-  if (list.length === 0)
-    return (
-      <Empty title={t('noSoundsTitle')}>
-        <p className="text-lg">{t('teachHowTo')}</p>
-      </Empty>
-    );
+  const list = h.sounds.filter((s) => !hidden.has(s.id) && !s.builtin);
+  const ready = h.sounds.filter((s) => !hidden.has(s.id) && s.builtin);
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-6">
+      <ReadySoundsList />
+      <div className="flex flex-col gap-3">
+      <h2 className="text-xl font-bold">{t('yourSoundsTitle')}</h2>
       <p className="text-base text-haze">{t('sharedSoundsHint')}</p>
+      {list.length === 0 && (
+        <Empty title={t('noSoundsTitle')}>
+          <p className="text-lg">{t('teachHowTo')}</p>
+        </Empty>
+      )}
       <ul className="grid gap-3 md:grid-cols-2">
-        {list.map((s) => {
+        {[...list, ...ready].map((s) => {
           const st = stats.get(s.id);
           const snoozed = s.snoozed_until && Date.parse(s.snoozed_until) > h.now;
           const taughtOn = h.devices.find((d) => d.id === s.device_id)?.name;
@@ -158,6 +167,7 @@ function SoundsTab() {
           );
         })}
       </ul>
+      </div>
       {edit && (
         <SoundSheet
           sound={edit}
@@ -178,7 +188,7 @@ function SoundsTab() {
 }
 
 function SoundSheet({ sound, onClose, onDelete, onSaved }: { sound: SoundRow; onClose: () => void; onDelete: () => void; onSaved: () => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { toast } = useToast();
   const h = useHome();
   const [name, setName] = useState(sound.name);
@@ -230,8 +240,8 @@ function SoundSheet({ sound, onClose, onDelete, onSaved }: { sound: SoundRow; on
           <p className="text-lg font-semibold">{t('sensitivity')}</p>
           <input
             type="range"
-            min={0.55}
-            max={0.95}
+            min={sound.builtin ? 0.15 : 0.55}
+            max={sound.builtin ? 0.85 : 0.95}
             step={0.01}
             value={threshold}
             onChange={(e) => setThreshold(Number(e.target.value))}
@@ -268,6 +278,35 @@ function SoundSheet({ sound, onClose, onDelete, onSaved }: { sound: SoundRow; on
             <p className="text-sm text-haze">{t('sharedSoundsHint')}</p>
           </div>
         )}
+
+        <div className="flex flex-col gap-2">
+          <p className="text-lg font-semibold">{t('vibeTitle')}</p>
+          <div className="flex flex-wrap gap-2">
+            {(Object.keys(VIBES) as VibeKey[]).map((v) => {
+              const on = (isVibe(sound.vibe) ? sound.vibe : null) === v;
+              return (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => {
+                    previewVibe(v);
+                    void run('vibe', { vibe: v });
+                  }}
+                  className={`press flex h-11 items-center gap-2 rounded-2xl px-3 text-base font-bold ${on ? 'bg-mint text-sky' : 'border-2 border-wall text-moon'}`}
+                >
+                  {on && <Icon name="check" size={18} />} {VIBES[v].name[lang]}
+                </button>
+              );
+            })}
+            {sound.vibe && (
+              <button type="button" onClick={() => void run('vibe', { vibe: null })} className="press h-11 rounded-2xl px-3 text-base font-semibold text-haze underline">
+                {t('vibeDefault')}
+              </button>
+            )}
+          </div>
+          <p className="text-sm text-haze">{t('vibeHint')}</p>
+        </div>
 
         <div className="flex flex-col gap-2">
           <p className="text-lg font-semibold">{t('snooze')}</p>
