@@ -2,7 +2,7 @@
  * Property tests for resampleLinear.
  * Validates: Bug 8
  */
-import { describe, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
 import { resampleLinear } from './resample'
 
@@ -46,5 +46,27 @@ describe('resampleLinear', () => {
       ),
       { numRuns: 500 }
     )
+  })
+
+  // Regression (found by the chunk-invariance property, 2026-12-03): an output sample landing
+  // exactly on a chunk's last input sample was counted by the length formula but skipped by the
+  // early guard, so 21 samples at ratio 4 gave 6 outputs one-shot and 5 when split at 17.
+  it('exact boundary landing: split output matches one-shot (n=21, ratio 4, split 17)', () => {
+    const signal = Float32Array.from({ length: 21 }, (_, i) => i / 20)
+    const one = resampleLinear(signal, 4, 0, 0).out
+    const r1 = resampleLinear(signal.slice(0, 17), 4, 0, 0)
+    const r2 = resampleLinear(signal.slice(17), 4, r1.frac, r1.tail)
+    expect([...r1.out, ...r2.out]).toEqual([...one])
+    expect(one.length).toBe(6)
+  })
+
+  it('exact integer ratio 3 (48 kHz -> 16 kHz): any split matches one-shot', () => {
+    const signal = Float32Array.from({ length: 64 }, (_, i) => Math.sin(i / 3))
+    const one = resampleLinear(signal, 3, 0, 0).out
+    for (let split = 2; split <= 62; split++) {
+      const r1 = resampleLinear(signal.slice(0, split), 3, 0, 0)
+      const r2 = resampleLinear(signal.slice(split), 3, r1.frac, r1.tail)
+      expect([...r1.out, ...r2.out]).toEqual([...one])
+    }
   })
 })

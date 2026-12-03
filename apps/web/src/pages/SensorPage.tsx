@@ -32,13 +32,13 @@ import {
 } from '../lib/data';
 import { HomeDataProvider } from '../dash/HomeData';
 import { ChatPanel } from '../dash/ChatPage';
+import { addNegative, raiseThreshold, type Negative } from '@betaal/core';
 import { forgetSensor, joinHome, listDevices, savedSensor, startHeartbeat, updateSensorName, type DeviceRow, type HeartbeatStatus, type SensorIdentity } from '../lib/home';
 import { clearOutbox, pendingCount, queue, startOutbox } from '../lib/outbox';
 import { supabaseConfigured } from '../lib/supabase';
 import { AlertPrefsEditor } from '../dash/AlertPrefs';
 import { devicePrefsOf } from '../dash/HomeData';
 import { useTextSize, type TextSize } from '../dash/textSize';
-import { addNegative, raiseThreshold, type Negative } from '../sensor/negatives';
 import { classIndexes, isVibe, VIBES } from '../lib/readySounds';
 import { CalibratePanel, Diagnostics, TeachPanel } from '../sensor/panels';
 import { QrScanner } from '../sensor/QrScanner';

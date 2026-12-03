@@ -53,9 +53,13 @@ export function resampleLinear(
   //   outLen = floor((chunk.length - 1 - frac) / ratio) + 1   (when chunk.length - 1 > frac)
   //   outLen = 0                                               (otherwise)
   //
-  // Extra guard: if frac >= chunk.length - 1, all samples straddle the end; output nothing.
+  // Extra guard: if frac > chunk.length - 1, every sample lies past the end; output nothing.
+  // It must agree with the formula below, which INCLUDES a sample landing exactly on
+  // chunk.length - 1 (t = 0 there, so the missing right neighbour is never read). A `>=`
+  // here dropped that sample from a chunk while a longer one-shot kept it (chunk-invariance
+  // broke for exact ratios such as 48000/16000 = 3).
   let outLen: number
-  if (frac >= chunk.length - 1) {
+  if (frac > chunk.length - 1) {
     outLen = 0
   } else {
     outLen = Math.floor((chunk.length - 1 - frac) / ratio) + 1
@@ -73,8 +77,9 @@ export function resampleLinear(
       out[i] = prevTail * (1 - t) + (chunk[0] ?? 0) * t
     } else {
       const lo = Math.floor(srcPos)
-      // hi is guaranteed <= chunk.length - 1 by outLen formula above.
-      const hi = lo + 1  // safe: lo <= chunk.length - 2
+      // lo <= chunk.length - 1. When lo === chunk.length - 1, srcPos is exactly the last
+      // sample, t === 0 and chunk[hi] (undefined -> 0) is multiplied by 0.
+      const hi = lo + 1
       const t = srcPos - lo
       out[i] = (chunk[lo] ?? 0) * (1 - t) + (chunk[hi] ?? 0) * t
     }

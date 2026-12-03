@@ -97,3 +97,15 @@ soundId = "constructor", names = {}, lang = "en"
 **Fix:** `fill` is now a single-pass regex replace; the generator excludes braces from names. Guarded by unit test "a sound named {n} stays literal".
 
 **Files changed:** `packages/core/src/rules/describe.ts`, `describe.test.ts`
+
+## 2026-12-03 - resample.ts: output sample landing exactly on a chunk's last input sample was dropped
+
+**Property:** `resampleLinear chunk-invariance: two-chunk output equals one-shot output` (flagged by Kiro during spec 08 as an occasional red run; reproduced by Claude with 200 000 runs, seed 1).
+
+**Counterexample:** a 21-sample signal, ratio 4, split at 17: one-shot gives 6 outputs, the two chunks give 5 + 0.
+
+**Root cause:** the length formula `floor((L - 1 - frac) / ratio) + 1` includes a sample at exactly `srcPos = L - 1` (t = 0, so the missing right neighbour is multiplied by 0), but the early guard `frac >= L - 1` returned 0 outputs for the same position. The two rules disagreed only on exact landings, which are common at integer ratios such as 48000/16000 = 3. In live streaming the sample was still emitted by the next chunk, so the app never lost audio; only chunk-invariance broke.
+
+**Fix (Claude):** the guard is now `frac > L - 1`, consistent with the formula. Two regression unit tests: the shrunk case above, and every split of a 64-sample signal at ratio 3. 400 000 property runs (seeds 1 and 7) with 0 mismatches.
+
+**Files changed:** `packages/core/src/detect/resample.ts`, `packages/core/src/detect/resample.test.ts`

@@ -13,9 +13,10 @@ import {
   type DebounceState,
   type HysteresisConfig,
   type HysteresisState,
+  matchWithNegatives,
+  type Negative,
 } from '@betaal/core';
 import { useAudioFramer } from '../hooks/useAudioFramer';
-import { matchWithNegatives, type Negative } from './negatives';
 import { useYamnet } from '../hooks/useYamnet';
 
 /**
@@ -157,7 +158,7 @@ export function useDetector(sounds: DetectorSound[], machines: DetectorMachine[]
         // Ready-made: YAMNet's own score for the sound's classes.
         if (!scores) continue;
         sim = Math.max(...s.classes.map((i) => scores[i] ?? 0));
-        pass = sim >= s.threshold;
+        pass = sim >= s.threshold && !(s.negatives?.length && nearWrongExample(emb, s.negatives));
       } else {
         const mean = meanFor(s);
         if (mean.length !== emb.length) continue;
@@ -410,6 +411,22 @@ export function useDetector(sounds: DetectorSound[], machines: DetectorMachine[]
     relearnBackground,
     resetMachine,
   };
+}
+
+/**
+ * Ready-made sounds have no taught mean, so spec 08's "closer to a wrong example than to the
+ * mean" test can't apply. Instead a frame is skipped when it is almost the same sound as one
+ * a person marked wrong (cosine >= READY_WRONG_COSINE).
+ */
+export const READY_WRONG_COSINE = 0.9;
+function nearWrongExample(emb: Float32Array, negatives: Negative[]): boolean {
+  if (!emb.some((v) => v !== 0)) return false;
+  for (const n of negatives) {
+    if (n.embedding.length !== emb.length) continue;
+    const c = cosine(emb, n.embedding);
+    if (Number.isFinite(c) && c >= READY_WRONG_COSINE) return true;
+  }
+  return false;
 }
 
 /** Build a taught sound from 3 sample embeddings (spec 01 teach-once). */
