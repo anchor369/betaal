@@ -96,7 +96,7 @@ function nextMorning(now: number): number {
   return d.getTime();
 }
 
-function SoundsTab() {
+export function SoundsTab() {
   const { t } = useI18n();
   const ago = useAgo();
   const { toast } = useToast();

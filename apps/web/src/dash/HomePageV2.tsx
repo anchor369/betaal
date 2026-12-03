@@ -51,7 +51,7 @@ export default function HomePageV2() {
 
   return (
     <Shell>
-      <div className="flex flex-col gap-7 pb-6">
+      <div className="stagger flex flex-col gap-7 pb-6">
         <section aria-live="polite" className="pt-1">
           <h1 className={`text-[2rem] font-extrabold leading-[1.08] [font-stretch:108%] sm:text-5xl ${status.tone === 'alarm' ? 'text-coral' : ''}`}>{status.text}</h1>
           <p className="mt-2 text-base text-haze">

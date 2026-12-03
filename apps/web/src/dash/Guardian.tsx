@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../i18n';
 import { listEventsBetween, updateHome, type FullEventRow } from '../lib/data';
-import { DEFAULT_ESCALATION, firstTimesPerDay, fmtMinutes, routineState, suggestDeadline, type Escalation, type Routine, type RoutineState } from '../lib/guardian';
+import { DEFAULT_ESCALATION, countedHearings, firstTimesPerDay, fmtMinutes, routineState, suggestDeadline, windowStart, type Escalation, type Routine, type RoutineState } from '../lib/guardian';
 import { Button, Field, Icon, inputClass, Segmented, Sheet, Switch, useToast } from '../ui';
 import { useHome } from './HomeData';
 
@@ -45,7 +45,8 @@ export function useRoutineStates(): { r: Routine; state: RoutineState; at: numbe
         const x = new Date(e.ts);
         return x.getHours() * 60 + x.getMinutes();
       });
-    return { r, state: routineState(r, heard, nowMin, d.getDay()), at: heard.length ? Math.min(...heard) : null };
+    const counted = countedHearings(r, heard, nowMin);
+    return { r, state: routineState(r, heard, nowMin, d.getDay()), at: counted.length ? Math.min(...counted) : null };
   });
 }
 
@@ -124,7 +125,7 @@ export function GuardianTab() {
               <span className="min-w-0 flex-1">
                 <span className="block text-lg font-bold">{r.label}</span>
                 <span className="block text-sm text-haze">
-                  {r.soundIds.map((id) => h.names[id] ?? '?').join(' / ')} · {t('rsBy', { time: fmtMinutes(r.by) })}
+                  {r.soundIds.map((id) => h.names[id] ?? '?').join(' / ')} · {t('rsWindow', { from: fmtMinutes(windowStart(r)), by: fmtMinutes(r.by) })}
                   {state === 'done' && at !== null && ` · ${t('rsDoneAt', { time: fmtMinutes(at) })}`}
                 </span>
               </span>
@@ -217,9 +218,15 @@ function RoutineSheet({ routine, isNew, onClose, onSave, onDelete }: { routine: 
             })}
           </div>
         </div>
-        <Field label={t('routineBy')} hint={t('routineByHint')}>
-          <input type="time" value={toTime(r.by)} onChange={(e) => setR({ ...r, by: fromTime(e.target.value) })} className={`${inputClass} w-40`} />
-        </Field>
+        <div className="flex flex-wrap gap-4">
+          <Field label={t('routineFrom')} hint={t('routineFromHint')}>
+            <input type="time" value={toTime(windowStart(r))} onChange={(e) => setR({ ...r, from: fromTime(e.target.value) })} className={`${inputClass} w-40`} />
+          </Field>
+          <Field label={t('routineBy')} hint={t('routineByHint')}>
+            <input type="time" value={toTime(r.by)} onChange={(e) => setR({ ...r, by: fromTime(e.target.value) })} className={`${inputClass} w-40`} />
+          </Field>
+        </div>
+        {typeof r.from === 'number' && r.from >= r.by && <p className="text-base text-coral">{t('routineFromAfter')}</p>}
         <div className="flex flex-col gap-2">
           <p className="text-lg font-semibold">{t('routineDays')}</p>
           <div className="flex flex-wrap gap-1.5">

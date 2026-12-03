@@ -32,21 +32,22 @@ import {
 } from '../lib/data';
 import { HomeDataProvider } from '../dash/HomeData';
 import { ChatPanel } from '../dash/ChatPage';
+import { SoundsTab } from '../dash/ManagePage';
 import { addNegative, raiseThreshold, type Negative } from '@betaal/core';
-import { forgetSensor, joinHome, listDevices, savedSensor, startHeartbeat, updateSensorName, type DeviceRow, type HeartbeatStatus, type SensorIdentity } from '../lib/home';
+import { forgetSensor, joinHome, listDevices, renameDevice, savedSensor, startHeartbeat, updateSensorName, type DeviceRow, type HeartbeatStatus, type SensorIdentity } from '../lib/home';
 import { clearOutbox, pendingCount, queue, startOutbox } from '../lib/outbox';
 import { supabaseConfigured } from '../lib/supabase';
 import { AlertPrefsEditor } from '../dash/AlertPrefs';
 import { devicePrefsOf } from '../dash/HomeData';
 import { useTextSize, type TextSize } from '../dash/textSize';
-import { classIndexes, isVibe, VIBES } from '../lib/readySounds';
+import { classIndexes, isVibe, readySound, VIBES } from '../lib/readySounds';
 import { CalibratePanel, Diagnostics, TeachPanel } from '../sensor/panels';
 import { QrScanner } from '../sensor/QrScanner';
 import { useSingleTab } from '../sensor/singleTab';
 import { prototypeFrom, useDetector, type DetectorMachine, type DetectorOutput, type DetectorSound } from '../sensor/useDetector';
 import { useHomeBrain, type BrainAlert } from '../sensor/useHomeBrain';
 import { useGuardianRunner } from '../alerts/useGuardianRunner';
-import { listenCommands } from '../lib/commands';
+import { listenCommands, markTeachSeen, pendingTeach } from '../lib/commands';
 import { Button, Field, haptic, Icon, inputClass, MiniGhost, Segmented, Sheet, useToast } from '../ui';
 import { SetupNeeded } from './SetupNeeded';
 
@@ -393,6 +394,7 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
           group: rule.id,
           roomId: heardBy,
           vibe: vibeOf(rule),
+          wrong: 'soundId' in rule && rule.soundId ? { homeId: identity.homeId, soundId: rule.soundId, deviceId: heardBy, alertId: id } : undefined,
         });
       }
     },
@@ -411,15 +413,28 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
   });
   // "Teach this sound here", sent from the dashboard's chat.
   const [teachAsk, setTeachAsk] = useState<string | null>(null);
+  const [manageOpen, setManageOpen] = useState(false);
+  const showTeach = useCallback((name: string, requestId?: string) => {
+    if (requestId) markTeachSeen(requestId);
+    setTeachAsk(name);
+    if ('vibrate' in navigator) navigator.vibrate([200, 100, 200]);
+  }, []);
+  // Fast path: Broadcast (when it connects).
   useEffect(
     () =>
       listenCommands(identity.homeId, (c) => {
         if (c.deviceId !== identity.deviceId) return;
-        setTeachAsk(c.name);
-        if ('vibrate' in navigator) navigator.vibrate([200, 100, 200]);
+        if (c.requestId && !pendingTeach({ teach_request: { id: c.requestId, name: c.name, at: Date.now() } })) return;
+        showTeach(c.name, c.requestId);
       }),
-    [identity.homeId, identity.deviceId],
+    [identity.homeId, identity.deviceId, showTeach],
   );
+  // Reliable path: the request written into this phone's device row (polled + realtime).
+  const myPrefs = devices.find((d) => d.id === identity.deviceId)?.alert_prefs;
+  useEffect(() => {
+    const r = pendingTeach(myPrefs);
+    if (r) showTeach(r.name, r.id);
+  }, [myPrefs, showTeach]);
 
   // Routine Guardian and escalation run on the brain.
   useGuardianRunner({ active: brain.isBrain, homeId: identity.homeId, home, sounds: allSounds, names, serverNow: () => Date.now() + clockOffset.current });
@@ -502,9 +517,11 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
       const mine = row.device_id === identity.deviceId;
       const source = devices.find((d) => d.id === row.device_id)?.name;
       const en = alertText(row, ruleMap, names, 'en').message;
-      return { id: row.id, severity: row.severity, message, subject, createdAt: Date.parse(row.ts), speak: mine, spokenEn: en, source, group: row.rule_id ?? undefined, roomId: row.device_id ?? undefined, vibe: vibeOf(row.rule_id ? ruleMap.get(row.rule_id) : undefined) };
+      const rule = row.rule_id ? ruleMap.get(row.rule_id) : undefined;
+      const sid = rule && 'soundId' in rule ? rule.soundId : null;
+      return { id: row.id, severity: row.severity, message, subject, createdAt: Date.parse(row.ts), speak: mine, spokenEn: en, source, group: row.rule_id ?? undefined, roomId: row.device_id ?? undefined, vibe: vibeOf(rule), wrong: sid ? { homeId: identity.homeId, soundId: sid, deviceId: row.device_id ?? null, alertId: row.id } : undefined };
     },
-    [ruleMap, names, lang, identity.deviceId, devices],
+    [ruleMap, names, lang, identity.deviceId, identity.homeId, devices],
   );
   useHomeAlertSync(identity.homeId, renderRemote);
 
@@ -697,7 +714,7 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
         )}
 
         {tab === 'listen' && (
-          <>
+          <div key="listen" className="page-in flex flex-col gap-4">
             {/* The room: this Betaal's window */}
             <section aria-live="polite" className="flex flex-col items-center gap-4 pt-2 text-center">
               <div
@@ -722,6 +739,11 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
                 {listening ? (heardRecently ? t('heard', { name: names[heardRecently.id] ?? '' }) : t('listening')) : t('paused')}
               </p>
               {listening && !det.bgReady && <p className="text-lg text-haze">{t('learningRoom')}</p>}
+              {listening && det.hearing.length > 0 && (
+                <p className="max-w-sm text-base text-haze" aria-live="off">
+                  👂 {t('hearingNow')}: {det.hearing.map((x) => `${x.label} ${Math.round(x.score * 100)}%`).join(' · ')}
+                </p>
+              )}
               {det.modelState === 'loading' && <p className="text-lg text-haze">{t('loadingModel', { pct: Math.round((det.modelProgress ?? 0) * 100) })}</p>}
               {det.modelState === 'error' && <p className="rounded-2xl bg-coral/20 p-3">{t('modelFailed', { msg: det.modelError ?? '' })}</p>}
               {micMessage && (
@@ -768,11 +790,11 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
                 </div>
               )}
             </section>
-          </>
+          </div>
         )}
 
         {tab === 'sounds' && (
-          <section className="flex flex-col gap-4">
+          <section key="sounds" className="page-in flex flex-col gap-4">
             <div className="grid grid-cols-2 gap-3">
               <button type="button" onClick={() => void openSheet({ kind: 'teach' })} className="press flex flex-col items-center gap-2 rounded-3xl bg-lamp p-5 text-sky">
                 <Icon name="mic" size={36} />
@@ -802,11 +824,15 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
                     </Button>
                   )}
                   {s.builtin && <p className="text-sm text-mint">{t('readyMadeNote')}</p>}
+                  {s.builtin && <p className="text-sm text-haze">{t('readyListensFor', { labels: readySound(s.builtin)?.labels.join(' · ') ?? '' })}</p>}
                   {listening && sim !== undefined && (
-                    <div className="relative h-2.5 rounded-full bg-sky" aria-hidden="true">
-                      <div className="h-full rounded-full bg-mint/80 transition-[width] duration-150" style={{ width: `${Math.max(0, Math.min(100, sim * 100))}%` }} />
-                      <div className="absolute top-[-4px] h-[18px] w-[3px] bg-lamp" style={{ left: `${s.threshold * 100}%` }} />
-                    </div>
+                    <>
+                      <div className="relative h-2.5 rounded-full bg-sky" aria-hidden="true">
+                        <div className="h-full rounded-full bg-mint/80 transition-[width] duration-150" style={{ width: `${Math.max(0, Math.min(100, sim * 100))}%` }} />
+                        <div className="absolute top-[-4px] h-[18px] w-[3px] bg-lamp" style={{ left: `${s.threshold * 100}%` }} />
+                      </div>
+                      <p className="text-sm text-haze">{t('meterNow', { now: Math.round(Math.max(0, sim) * 100), need: Math.round(s.threshold * 100) })}</p>
+                    </>
                   )}
                 </article>
               );
@@ -824,12 +850,23 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
                 </article>
               );
             })}
-            <p className="text-sm text-haze">{t('manageOnDashboard')}</p>
+            {manageOpen ? (
+              <section className="flex flex-col gap-3 rounded-3xl border-2 border-wall p-3">
+                <HomeDataProvider sensor={identity}>
+                  <SoundsTab />
+                </HomeDataProvider>
+                <Button variant="secondary" onClick={() => { setManageOpen(false); void reloadItems(); }}>{t('done')}</Button>
+              </section>
+            ) : (
+              <Button variant="secondary" size="lg" icon={<Icon name="settings" />} onClick={() => setManageOpen(true)}>
+                {t('manageSoundsHere')}
+              </Button>
+            )}
           </section>
         )}
 
         {tab === 'ask' && (
-          <section className="h-[calc(100dvh-230px)] min-h-[380px]">
+          <section key="ask" className="page-in h-[calc(100dvh-230px)] min-h-[380px]">
             <HomeDataProvider sensor={identity}>
               <ChatPanel compact />
             </HomeDataProvider>
@@ -837,7 +874,8 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
         )}
 
         {tab === 'settings' && (
-          <section className="flex flex-col gap-5">
+          <section key="settings" className="page-in flex flex-col gap-5">
+            <RenameThisBetaal current={myName} onSave={async (name) => { await renameDevice(identity.deviceId, name); await reloadDevices(); }} />
             <div className="flex flex-col gap-2 rounded-3xl bg-card p-5">
               <p className="text-lg font-semibold">{t('language')}</p>
               <LangSwitch />
@@ -979,5 +1017,56 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
         )}
       </Sheet>
     </main>
+  );
+}
+
+/** Rename this Betaal from the phone itself (rename_device allows the phone's own device). */
+function RenameThisBetaal({ current, onSave }: { current: string; onSave: (name: string) => Promise<void> }) {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const [name, setName] = useState(current);
+  const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    if (!dirty) setName(current);
+  }, [current, dirty]);
+  const clean = name.trim().slice(0, 40);
+  return (
+    <form
+      className="flex flex-col gap-2 rounded-3xl bg-card p-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!clean || clean === current) return;
+        setBusy(true);
+        void onSave(clean)
+          .then(() => {
+            setDirty(false);
+            toast(t('renamedTo', { name: clean }));
+          })
+          .catch((err: Error) => toast(t('saveFailed', { msg: err.message }), { tone: 'error' }))
+          .finally(() => setBusy(false));
+      }}
+    >
+      <label htmlFor="betaal-name" className="text-lg font-semibold">
+        {t('thisBetaalName')}
+      </label>
+      <div className="flex gap-2">
+        <input
+          id="betaal-name"
+          value={name}
+          maxLength={40}
+          autoComplete="off"
+          enterKeyHint="done"
+          onChange={(e) => {
+            setName(e.target.value);
+            setDirty(true);
+          }}
+          className="min-h-12 min-w-0 flex-1 rounded-2xl border-2 border-wall bg-sky px-4 text-lg text-moon focus:border-lamp focus:outline-none"
+        />
+        <Button type="submit" loading={busy} disabled={!clean || clean === current}>
+          {t('save')}
+        </Button>
+      </div>
+    </form>
   );
 }

@@ -18,6 +18,7 @@ import {
 } from '@betaal/core';
 import { useAudioFramer } from '../hooks/useAudioFramer';
 import { useYamnet } from '../hooks/useYamnet';
+import { YAMNET_LABELS } from '../hooks/yamnetLabels';
 
 /**
  * The sensor's ears and sense of touch. Wraps the spike pipeline (spec 01/01b):
@@ -76,6 +77,8 @@ export function useDetector(sounds: DetectorSound[], machines: DetectorMachine[]
   const [rms, setRms] = useState<number | null>(null);
   const [machineLive, setMachineLive] = useState<Record<string, MachineLive>>({});
   const [lastHeard, setLastHeard] = useState<{ id: string; at: number } | null>(null);
+  /** YAMNet's top guesses for the latest frame ("what the Betaal hears now"). */
+  const [hearing, setHearing] = useState<{ label: string; score: number }[]>([]);
 
   const { loadState, loadProgress, errorMessage: modelError, loadModel, inferEmbedding } = useYamnet();
 
@@ -177,6 +180,7 @@ export function useDetector(sounds: DetectorSound[], machines: DetectorMachine[]
       }
     }
     setSims(next);
+    if (scores) setHearing(topLabels(scores, 3));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // At most one inference in flight. While busy, only the newest frame waits; older
@@ -402,6 +406,7 @@ export function useDetector(sounds: DetectorSound[], machines: DetectorMachine[]
     rms,
     machineLive,
     lastHeard,
+    hearing,
     perf,
     start,
     stop,
@@ -411,6 +416,14 @@ export function useDetector(sounds: DetectorSound[], machines: DetectorMachine[]
     relearnBackground,
     resetMachine,
   };
+}
+
+/** The `n` highest-scoring YAMNet classes (score > 0.05), for "hearing now". */
+function topLabels(scores: Float32Array, n: number): { label: string; score: number }[] {
+  const out: { label: string; score: number }[] = [];
+  const idx = Array.from(scores.keys()).sort((a, b) => scores[b]! - scores[a]!).slice(0, n);
+  for (const i of idx) if (scores[i]! > 0.05) out.push({ label: YAMNET_LABELS[i] ?? '?', score: scores[i]! });
+  return out;
 }
 
 /**

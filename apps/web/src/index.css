@@ -86,8 +86,34 @@ body { background: #12133A; }
 @keyframes spin { to { transform: rotate(360deg) } }
 .spin { animation: spin 800ms linear infinite; }
 
+/* Page and tab changes: a short rise, so moving around feels alive but never slow. */
+@keyframes page-in { from { opacity: 0; transform: translateY(10px) } to { opacity: 1; transform: none } }
+.page-in { animation: page-in 280ms cubic-bezier(.2,.8,.2,1) both; }
+
+/* Lists and card groups: children rise one after another (first 10). */
+.stagger > * { animation: page-in 320ms cubic-bezier(.2,.8,.2,1) both; }
+.stagger > *:nth-child(2) { animation-delay: 40ms } .stagger > *:nth-child(3) { animation-delay: 80ms }
+.stagger > *:nth-child(4) { animation-delay: 120ms } .stagger > *:nth-child(5) { animation-delay: 160ms }
+.stagger > *:nth-child(6) { animation-delay: 200ms } .stagger > *:nth-child(7) { animation-delay: 240ms }
+.stagger > *:nth-child(8) { animation-delay: 280ms } .stagger > *:nth-child(9) { animation-delay: 320ms }
+.stagger > *:nth-child(n+10) { animation-delay: 360ms }
+
+/* Mouse and trackpad: buttons lift a little under the pointer. Touch screens keep the press. */
+@media (hover: hover) and (pointer: fine) {
+  .press:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 8px 22px -12px rgba(0,0,0,.55); }
+  .press:active:not(:disabled) { transform: translateY(0) scale(0.97); }
+}
+
+/* Toggles and chips: colour changes glide instead of snapping. */
+[role="switch"], [aria-pressed], [role="radio"] { transition: background-color 180ms ease, color 180ms ease, box-shadow 180ms ease, transform 90ms ease; }
+
+/* A "done / saved" tick that pops. */
+@keyframes tick-pop { 0% { transform: scale(.4); opacity: 0 } 60% { transform: scale(1.15); opacity: 1 } 100% { transform: scale(1) } }
+.tick-pop { animation: tick-pop 360ms cubic-bezier(.2,.8,.2,1) both; }
+
 @media (prefers-reduced-motion: reduce) {
-  .ghost-bob, .window-glow, .window-alarm, .ring-out, .pop-in, .sheet-up { animation: none !important; }
+  .ghost-bob, .window-glow, .window-alarm, .ring-out, .pop-in, .sheet-up, .page-in, .stagger > *, .tick-pop { animation: none !important; }
+  .press:hover:not(:disabled) { transform: none; }
   .press:active:not(:disabled) { transform: none; }
   .ghost-flight { transition: opacity 200ms ease !important; }
 }

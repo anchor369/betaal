@@ -23,7 +23,47 @@ export type ChatAction =
   | { kind: 'routine'; soundId: string; by: number; label: string }
   | { kind: 'escalate'; on: boolean; minutes: number }
   | { kind: 'teach'; deviceId: string; name: string }
-  | { kind: 'sensitivity'; soundId: string; direction: 'picky' | 'eager' };
+  | { kind: 'sensitivity'; soundId: string; direction: 'picky' | 'eager'; to?: number };
+
+/** What the chat must ask before it can act, with the choices to tap (answered locally). */
+export interface ActionAsk {
+  ask: string;
+  /** The candidate field a tapped option fills in. */
+  field?: 'soundId' | 'deviceId';
+  options?: { id: string; name: string }[];
+}
+
+/** Lower-case letters and digits only (any script), so "Door bell" matches "doorbell". */
+const norm = (v: string) => v.toLowerCase().normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '');
+
+/**
+ * Find the item the person meant. Gemini should send an id, but may send a name or nothing.
+ * Tries: exact id, then a name equal to what Gemini sent, then names that appear in what the
+ * person said. Returns one item, or the candidates when it is ambiguous (or none matched).
+ */
+function resolve<X extends { id: string; name: string }>(items: X[], sent: unknown, said: string): { one?: X; many: X[] } {
+  if (typeof sent === 'string') {
+    const byId = items.find((x) => x.id === sent);
+    if (byId) return { one: byId, many: [] };
+    const n = norm(sent);
+    const byName = n ? items.filter((x) => norm(x.name) === n) : [];
+    if (byName.length === 1) return { one: byName[0], many: [] };
+    if (byName.length > 1) return { many: byName };
+  }
+  const text = norm(said);
+  const inText = text ? items.filter((x) => norm(x.name).length >= 3 && text.includes(norm(x.name))) : [];
+  if (inText.length === 1) return { one: inText[0], many: [] };
+  return { many: inText };
+}
+
+/** "60%", "60 percent", "60 प्रतिशत", "ಶೇ 60" in what the person said. */
+function percentIn(c: Record<string, unknown>, said: string): number | null {
+  const p = Number(c.percent);
+  if (Number.isFinite(p) && p > 0 && p <= 100) return p;
+  const m = /(\d{1,3})\s*(%|percent|per cent|प्रतिशत|फ़ीसदी|फीसदी)/i.exec(said) ?? /(?:ಶೇ|ಶೇಕಡ)\s*(\d{1,3})/.exec(said);
+  const v = m ? Number(m[1]) : NaN;
+  return Number.isFinite(v) && v > 0 && v <= 100 ? v : null;
+}
 
 type T = (k: Key, v?: Record<string, string | number>) => string;
 
@@ -38,12 +78,17 @@ const hhmm = (v: unknown): number | null => {
 const str = (v: unknown, max = 40) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 
 /** A safe action from Gemini's candidate, or a question to ask (what was missing). */
-export function parseAction(c: Record<string, unknown>, h: HomeData, t: T): ChatAction | { ask: string } {
-  const sound = typeof c.soundId === 'string' ? h.sounds.find((s) => s.id === c.soundId) : undefined;
-  const betaal = typeof c.deviceId === 'string' ? h.sensors.find((d) => d.id === c.deviceId) : undefined;
+export function parseAction(c: Record<string, unknown>, h: HomeData, t: T, said = ''): ChatAction | ActionAsk {
+  const soundOpts = h.sounds.map((x) => ({ id: x.id, name: x.name }));
+  const betaalOpts = h.sensors.map((x) => ({ id: x.id, name: x.name }));
+  const rs = resolve(soundOpts, c.soundId, said);
+  const rb = resolve(betaalOpts, c.deviceId, said);
+  const sound = rs.one ? h.sounds.find((x) => x.id === rs.one!.id) : undefined;
+  const betaal = rb.one ? h.sensors.find((x) => x.id === rb.one!.id) : undefined;
   const on = c.onOff !== 'off';
-  const needSound = { ask: t('actNeedSound') };
-  const needBetaal = { ask: t('actNeedBetaal') };
+  // When it is ambiguous, offer only the matching ones ("door bell" or "Doorbell"), else all.
+  const needSound: ActionAsk = { ask: t('actNeedSound'), field: 'soundId', options: (rs.many.length > 1 ? rs.many : soundOpts).slice(0, 8) };
+  const needBetaal: ActionAsk = { ask: t('actNeedBetaal'), field: 'deviceId', options: (rb.many.length > 1 ? rb.many : betaalOpts).slice(0, 8) };
   switch (c.action) {
     case 'snooze_sound':
       if (!sound) return needSound;
@@ -82,11 +127,15 @@ export function parseAction(c: Record<string, unknown>, h: HomeData, t: T): Chat
       if (!name) return { ask: t('actNeedName') };
       return { kind: 'teach', deviceId: betaal.id, name };
     }
-    case 'sensitivity':
+    case 'sensitivity': {
       if (!sound) return needSound;
-      return { kind: 'sensitivity', soundId: sound.id, direction: c.direction === 'eager' ? 'eager' : 'picky' };
+      const pct = percentIn(c, said);
+      const [lo, hi] = sound.builtin ? [0.15, 0.85] : [0.55, 0.95];
+      const to = pct === null ? undefined : Math.round(Math.min(hi, Math.max(lo, pct / 100)) * 100) / 100;
+      return { kind: 'sensitivity', soundId: sound.id, direction: c.direction === 'eager' ? 'eager' : 'picky', to };
+    }
     default:
-      return { ask: t('chatRephrase') };
+      return { ask: t('chatRephrase') } as ActionAsk;
   }
 }
 
@@ -114,6 +163,7 @@ export function describeAction(a: ChatAction, h: HomeData, t: T, lang: 'en' | 'h
     case 'teach':
       return t('actTeach', { betaal: dev(a.deviceId), name: a.name });
     case 'sensitivity':
+      if (a.to !== undefined) return t('actSensTo', { name: sound(a.soundId), pct: Math.round(a.to * 100) });
       return t(a.direction === 'picky' ? 'actPicky' : 'actEager', { name: sound(a.soundId) });
   }
 }
@@ -160,12 +210,12 @@ export async function runAction(a: ChatAction, h: HomeData, t: T, lang: 'en' | '
       if (a.on && !h.home?.ntfy_topic) return `${t('actDone')} ${t('escNeedTopic')}`;
       break;
     case 'teach':
-      await sendCommand(homeId, { type: 'teach', deviceId: a.deviceId, name: a.name });
+      await sendCommand(homeId, { type: 'teach', deviceId: a.deviceId, name: a.name }, h.devices.find((d) => d.id === a.deviceId)?.alert_prefs);
       return t('actTeachSent', { betaal: h.devices.find((d) => d.id === a.deviceId)?.name ?? '?' });
     case 'sensitivity': {
       const s = h.sounds.find((x) => x.id === a.soundId)!;
       const [lo, hi] = s.builtin ? [0.15, 0.85] : [0.55, 0.95];
-      const next = Math.min(hi, Math.max(lo, s.threshold + (a.direction === 'picky' ? 0.04 : -0.04)));
+      const next = a.to ?? Math.min(hi, Math.max(lo, s.threshold + (a.direction === 'picky' ? 0.04 : -0.04)));
       await updateSound(s.id, { threshold: Math.round(next * 100) / 100 });
       await h.reload('items');
       break;

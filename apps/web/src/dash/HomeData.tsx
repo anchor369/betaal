@@ -258,10 +258,11 @@ export function HomeDataProvider({ children, sensor }: { children: ReactNode; se
           const v = sid ? sounds.find((x) => x.id === sid)?.vibe : null;
           return isVibe(v) ? VIBES[v].pattern : undefined;
         })(),
+        wrong: rule && 'soundId' in rule && rule.soundId && homeId ? { homeId, soundId: rule.soundId, deviceId: row.device_id ?? null, alertId: row.id } : undefined,
         spokenEn: rule ? alertText(row, ruleMap, names, 'en').message : undefined,
       };
     },
-    [ruleMap, names, lang, devices, sounds],
+    [ruleMap, names, lang, devices, sounds, homeId],
   );
   useHomeAlertSync(sensor ? null : homeId, render);
 

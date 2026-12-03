@@ -23,6 +23,9 @@ interface Msg {
   done?: boolean;
   saved?: boolean;
   options?: { id: string; name: string }[];
+  /** For a clarify about an action: the candidate waiting for the tapped option. */
+  pending?: Record<string, unknown>;
+  field?: 'soundId' | 'deviceId';
   big?: string;
 }
 
@@ -64,7 +67,12 @@ function useChats(homeId: string | null, deviceId: string | null) {
   const [chats, setChats] = useState<ChatRow[]>([]);
   const [chatId, setChatIdState] = useState<string | null>(() => (homeId ? localStorage.getItem(curKey(homeId)) : null));
   const [msgs, setMsgs] = useState<Msg[]>(() => readCache(chatId));
-  const [cloud, setCloud] = useState(true);
+  const [cloud, setCloudState] = useState(true);
+  const [cloudErr, setCloudErr] = useState('');
+  const setCloud = useCallback((ok: boolean, err?: unknown) => {
+    setCloudState(ok);
+    setCloudErr(ok ? '' : err instanceof Error ? err.message : String(err ?? ''));
+  }, []);
   const msgsRef = useRef(msgs);
   msgsRef.current = msgs;
   const idRef = useRef(chatId);
@@ -89,11 +97,11 @@ function useChats(homeId: string | null, deviceId: string | null) {
       setChats(list);
       setCloud(true);
       return list;
-    } catch {
-      setCloud(false);
+    } catch (e) {
+      setCloud(false, e);
       return null;
     }
-  }, [homeId]);
+  }, [homeId, setCloud]);
 
   const open = useCallback(
     async (id: string | null) => {
@@ -184,9 +192,9 @@ function useChats(homeId: string | null, deviceId: string | null) {
       void (created.current.get(chat) ?? Promise.resolve())
         .then(() => addChatMessage({ id: msg.id, chat_id: chat, home_id: homeId, role: msg.role, body: bodyOf(msg), device_id: deviceId, created_at: new Date(msg.at).toISOString() }))
         .then(() => setCloud(true))
-        .catch(() => setCloud(false));
+        .catch((e) => setCloud(false, e));
     },
-    [homeId, deviceId, reloadChats, setChatId],
+    [homeId, deviceId, reloadChats, setChatId, setCloud],
   );
 
   /** Change a message everywhere (rule saved, action done or cancelled). */
@@ -195,8 +203,8 @@ function useChats(homeId: string | null, deviceId: string | null) {
     if (!cur) return;
     const next = { ...cur, ...change };
     setMsgs((p) => p.map((x) => (x.id === id ? next : x)));
-    void patchChatMessage(id, bodyOf(next)).catch(() => setCloud(false));
-  }, []);
+    void patchChatMessage(id, bodyOf(next)).catch((e) => setCloud(false, e));
+  }, [setCloud]);
 
   const remove = useCallback(
     async (id: string) => {
@@ -212,7 +220,7 @@ function useChats(homeId: string | null, deviceId: string | null) {
     [open, reloadChats],
   );
 
-  return { chats, chatId, msgs, cloud, open, push, patch, remove };
+  return { chats, chatId, msgs, cloud, cloudErr, open, push, patch, remove };
 }
 
 type T = (k: Key, v?: Record<string, string | number>) => string;
@@ -303,7 +311,7 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
   const { toast } = useToast();
   const h = useHome();
   const cs = composerText[lang];
-  const { chats, chatId, msgs, cloud, open, push, patch, remove } = useChats(h.homeId, h.myDeviceId);
+  const { chats, chatId, msgs, cloud, cloudErr, open, push, patch, remove } = useChats(h.homeId, h.myDeviceId);
   const [showList, setShowList] = useState(false);
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const [text, setText] = useState('');
@@ -336,6 +344,27 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
     out.push(t('sugBetaals'));
     return out.slice(0, 7);
   }, [h.sounds, h.machines, t, cs]);
+
+  /** Turn a checked candidate into a confirm card, or ask for the one missing thing. */
+  const showAction = (c: Record<string, unknown>) => {
+    const said = typeof c.said === 'string' ? c.said : '';
+    const a = parseAction(c, h, t, said);
+    if ('ask' in a) push({ role: 'betaal', kind: 'clarify', text: a.ask, options: a.options, pending: a.field ? c : undefined, field: a.field });
+    else push({ role: 'betaal', kind: 'action', action: a, text: describeAction(a, h, t, lang) });
+  };
+
+  /** A tapped choice: finish the waiting action here (no second trip to Gemini), else ask Gemini. */
+  const pickOption = (m: Msg, o: { id: string; name: string }) => {
+    if (busy) return;
+    if (m.pending && m.field) {
+      haptic();
+      patch(m.id, { pending: undefined, field: undefined, options: [] });
+      push({ role: 'user', text: o.name });
+      showAction({ ...m.pending, [m.field]: o.id });
+      return;
+    }
+    void send(o.name);
+  };
 
   const send = async (raw: string) => {
     const said = raw.trim().slice(0, MAX_CHARS);
@@ -372,11 +401,7 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
         if (r.ok) push({ role: 'betaal', kind: 'rule', rule: r.rule, text: describeRule(r.rule, h.names, lang) });
         else push({ role: 'betaal', kind: 'clarify', text: r.question, options: [...items.sounds, ...items.machines].slice(0, 4) });
       } else if (intent === 'action') {
-        const a = parseAction(c, h, t);
-        if ('ask' in a) {
-          const opts = c.action === 'rename_betaal' || c.action === 'speak_mode' || c.action === 'teach' ? h.sensors.map((d) => ({ id: d.id, name: d.name })) : items.sounds;
-          push({ role: 'betaal', kind: 'clarify', text: a.ask, options: opts.slice(0, 4) });
-        } else push({ role: 'betaal', kind: 'action', action: a, text: describeAction(a, h, t, lang) });
+        showAction({ ...c, said });
       } else if (intent === 'question') {
         const topic = typeof c.topic === 'string' ? c.topic : 'summary';
         const item = typeof c.itemId === 'string' && h.names[c.itemId] ? c.itemId : undefined;
@@ -453,7 +478,12 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
           {t('chatNew')}
         </Button>
       </div>
-      {!cloud && <p className="shrink-0 px-2 pt-2 text-sm text-haze">{t('chatLocalOnly')}</p>}
+      {!cloud && (
+        <p className="shrink-0 px-2 pt-2 text-sm text-haze">
+          {/chats|chat_messages|PGRST20|does not exist|schema cache/i.test(cloudErr) ? t('chatNeedMigration') : t('chatLocalOnly')}
+          {cloudErr && <span className="block break-words opacity-70">({cloudErr.slice(0, 120)})</span>}
+        </p>
+      )}
       {showList ? (
         <div className="thin-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1 py-3">
           {chats.length === 0 && <p className="py-6 text-center text-lg text-haze">{t('chatNoChats')}</p>}
@@ -556,7 +586,7 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
                 {m.kind === 'clarify' && m.options && m.options.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     {m.options.map((o) => (
-                      <Button key={o.id} size="sm" variant="moon" disabled={busy} onClick={() => void send(o.name)}>
+                      <Button key={o.id} size="sm" variant="moon" disabled={busy} onClick={() => pickOption(m, o)}>
                         {o.name}
                       </Button>
                     ))}

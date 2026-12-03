@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { AlertSeverity } from '@betaal/core';
+import type { BetaalAlert } from './types';
 import { useAlerts } from './AlertProvider';
 
 const LABEL: Record<AlertSeverity, string> = {
@@ -72,9 +73,15 @@ function Icon({ severity }: { severity: AlertSeverity }) {
  * Full-screen alert. Works without sound: colour + icon + word + sentence.
  * Critical alerts flash, unless the user prefers reduced motion (then a thick static border).
  */
-export function AlertTakeover({ labels = LABEL, gotIt = 'Got it', more = (n) => `+${n} more`, gotItAll = (n) => `Got it to all (${n})`, ago = defaultAgo }: TakeoverText = {}) {
+export function AlertTakeover({ labels = LABEL, gotIt = 'Got it', more = (n) => `+${n} more`, gotItAll = (n) => `Got it to all (${n})`, ago = defaultAgo, notThis, onWrong }: TakeoverText & {
+  /** "Not the {subject}" label; with onWrong, shown for alerts about a sound. */
+  notThis?: (subject: string) => string;
+  /** Report a false alarm; the alert is acknowledged after it resolves. */
+  onWrong?: (a: BetaalAlert) => Promise<void>;
+} = {}) {
   const { current, waiting, acknowledge, acknowledgeAll, queue } = useAlerts();
   const [now, setNow] = useState(() => Date.now());
+  const [wrongBusy, setWrongBusy] = useState(false);
 
   useEffect(() => {
     if (!current) return;
@@ -136,6 +143,22 @@ export function AlertTakeover({ labels = LABEL, gotIt = 'Got it', more = (n) => 
         >
           {gotIt}
         </button>
+        {current.wrong && onWrong && notThis && (
+          <button
+            type="button"
+            disabled={wrongBusy}
+            onClick={() => {
+              setWrongBusy(true);
+              void onWrong(current)
+                .then(() => acknowledge(current.id))
+                .catch(() => {})
+                .finally(() => setWrongBusy(false));
+            }}
+            className="press flex h-14 w-full items-center justify-center gap-2 rounded-2xl border-4 border-night/60 text-xl font-bold disabled:opacity-60"
+          >
+            <span aria-hidden="true">🚩</span> {notThis(current.subject ?? '')}
+          </button>
+        )}
         {waiting > 0 && (
           <button type="button" onClick={acknowledgeAll} className="press h-14 w-full rounded-2xl border-4 border-night text-xl font-bold">
             {gotItAll(waiting + 1)}

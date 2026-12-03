@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { NavLink, Link } from 'react-router-dom';
+import { NavLink, Link, useLocation } from 'react-router-dom';
 import { LangSwitch, useI18n, type Key } from '../i18n';
 import { haptic, Icon, MiniGhost } from '../ui';
 import { ChatBubble } from './ChatBubble';
@@ -17,6 +17,7 @@ const NAV: { to: string; key: Key; icon: string }[] = [
 export function Shell({ children, title, back }: { children: ReactNode; title?: string; back?: string }) {
   const { t } = useI18n();
   const { home, live, sensorHere } = useHome();
+  const { pathname } = useLocation();
   return (
     <div className="night-sky min-h-screen font-anek text-moon lg:flex">
       <nav aria-label={t('mainNav')} className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col gap-1 border-r border-wall/70 px-4 py-6 lg:flex">
@@ -74,7 +75,7 @@ export function Shell({ children, title, back }: { children: ReactNode; title?: 
             </Link>
           </div>
         )}
-        <main className="mx-auto max-w-5xl px-4 sm:px-8">{children}</main>
+        <main key={pathname} className="page-in mx-auto max-w-5xl px-4 sm:px-8">{children}</main>
       </div>
 
       <ChatBubble />

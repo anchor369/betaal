@@ -28,6 +28,16 @@ export interface BetaalAlert {
   count?: number;
   /** Room (Betaal) id where it happened, so the house can light that room. */
   roomId?: string;
+  /** Set for alerts about a sound: lets the takeover offer "Not the cooker" (spec 08 feedback). */
+  wrong?: WrongTarget;
+}
+
+/** Who should learn from a "Not the …" tap: the sound, and the Betaal that heard it. */
+export interface WrongTarget {
+  homeId: string;
+  soundId: string;
+  deviceId: string | null;
+  alertId: string;
 }
 
 export interface AlertSettings {

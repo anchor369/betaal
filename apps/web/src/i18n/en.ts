@@ -621,6 +621,20 @@ export const en = {
   chatDeleteYes: 'Delete',
   chatLocalOnly: 'Chats are not syncing right now. They are kept on this screen.',
   tabAsk: 'Ask',
+  routineFrom: 'Watch from',
+  routineFromHint: 'Sounds before this time do not count.',
+  routineFromAfter: '"Watch from" must be before "Expected by". Betaal will use 3 hours before instead.',
+  rsWindow: 'between {from} and {by}',
+  chatNeedMigration: 'Chats are kept on this screen: the database needs update 008 (run 008_chats.sql in Supabase).',
+  findTestSound: 'Find a test sound',
+  readyTestHint: 'To test one: play a clip of that sound near a Betaal. On the Betaal, Sounds shows how close it is ("now 12% · needs 20%").',
+  meterNow: 'now {now}% · needs {need}%',
+  hearingNow: 'Hearing now',
+  readyListensFor: 'Listens for: {labels}',
+  actSensTo: 'Set {name} sensitivity to {pct}%',
+  thisBetaalName: 'This Betaal\'s name',
+  manageSoundsHere: 'Manage sounds here',
+  renamedTo: 'Renamed to {name}',
 };
 
 export type Dict = Record<keyof typeof en, string>;

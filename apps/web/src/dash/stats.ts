@@ -73,7 +73,12 @@ export function rupees(minutes: number, watts: number | null | undefined, tariff
 
 /** One CSV text for events (History export). */
 export function eventsCsv(events: FullEventRow[], names: Record<string, string>, deviceNames: Record<string, string>): string {
-  const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+  // Quote cells with commas/quotes/newlines, and defuse spreadsheet formulas (a sound named
+  // "=HYPERLINK(...)" must not run in Excel/Sheets): prefix = + - @ tab CR with an apostrophe.
+  const esc = (raw: string) => {
+    const s = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
   const lines = ['time,what,item,state,betaal,confidence'];
   for (const e of events) {
     lines.push([new Date(e.ts).toLocaleString(), e.type, names[e.ref_id] ?? e.ref_id, e.state ?? '', e.device_id ? (deviceNames[e.device_id] ?? '') : '', e.confidence?.toFixed(2) ?? ''].map((v) => esc(String(v))).join(','));

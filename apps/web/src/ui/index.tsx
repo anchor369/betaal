@@ -131,13 +131,18 @@ export function Sheet({ open, onClose, title, children, wide = false }: { open: 
   const ref = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
   const titleId = useId();
+  // Parents pass a new onClose on every render (the dashboard re-renders every second). Keep it
+  // in a ref so the open/close effect runs ONLY when the sheet opens or closes. Re-running it
+  // moved focus back to the first button: the sheet jumped to the top and phone keyboards closed.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     if (!open) return;
     opener.current = document.activeElement;
     const first = ref.current?.querySelector<HTMLElement>('button, [href], input, select, textarea');
-    first?.focus();
+    first?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') closeRef.current();
       if (e.key === 'Tab' && ref.current) {
         const f = [...ref.current.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input, select, textarea')];
         if (f.length === 0) return;
@@ -157,9 +162,9 @@ export function Sheet({ open, onClose, title, children, wide = false }: { open: 
     return () => {
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = '';
-      (opener.current as HTMLElement | null)?.focus?.();
+      (opener.current as HTMLElement | null)?.focus?.({ preventScroll: true });
     };
-  }, [open, onClose]);
+  }, [open]);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">

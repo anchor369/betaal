@@ -51,7 +51,7 @@ Times of day are minutes after local midnight (0..1439). Weekdays: 0 = Sunday. `
 
 ## Properties (fast-check 4, `Math.fround` on every `fc.float` bound)
 
-1. `routineState` returns `done` whenever some heard minute ≤ `nowMin` (on, applicable day).
+1. `routineState` returns `done` whenever some heard minute `m` satisfies `windowStart(r) <= m <= nowMin` (on, applicable day; see the watch-window addendum).
 2. Monotonic in time: for a fixed routine and heard list, as `nowMin` grows the state never goes
    from `missed`/`done` back to `waiting`.
 3. `missed` only when `nowMin >= by` and no heard minute ≤ `nowMin`.
@@ -69,3 +69,14 @@ Times of day are minutes after local midnight (0..1439). Weekdays: 0 = Sunday. `
 One group per module function set: (1) routineState + properties 1–3, (2) suggestDeadline +
 firstTimesPerDay + properties 4–6, (3) escalationDue + property 7, (4) exports + full
 `npm test --workspace packages/core` and `npm run typecheck --workspace packages/core`.
+
+## Addendum (Dec 4): watch window
+
+Found on real phones: a doorbell at 3:14 AM marked an evening routine "done". A routine now has an optional start:
+
+- `Routine.from?: number` — minutes after midnight; only hearings from this time count.
+- `DEFAULT_WINDOW_MIN = 180` and `windowStart(r)`: `from` when it is a finite number in `[0, by)`, else `max(0, by - 180)`.
+- `countedHearings(r, heardToday, nowMin)`: hearings `m` with `windowStart(r) <= m <= nowMin`.
+- `routineState` counts only `countedHearings` (otherwise unchanged).
+
+Extra properties: (9) a hearing before `windowStart(r)` never changes the state; (10) `windowStart(r) < r.by` whenever `r.by > 0`, and `windowStart(r) >= 0`.

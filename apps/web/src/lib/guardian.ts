@@ -14,6 +14,11 @@ export interface Routine {
   soundIds: string[];
   /** Expected by this time (minutes after midnight). */
   by: number;
+  /**
+   * Only sounds heard from this time on count (minutes after midnight). Default: 3 hours before
+   * `by` (see `windowStart`), so a 3 AM doorbell does not "complete" an evening routine.
+   */
+  from?: number;
   /** Days it applies to; empty = every day. */
   days: number[];
   on: boolean;
@@ -29,14 +34,30 @@ export const DEFAULT_ESCALATION: Escalation = { on: false, afterMin: 5 };
 
 export type RoutineState = 'off' | 'not_today' | 'waiting' | 'done' | 'missed';
 
+export const DEFAULT_WINDOW_MIN = 180;
+
+/** Start of the watch window: `from` if valid and before `by`, else 3 hours before `by`. */
+export function windowStart(r: Pick<Routine, 'by' | 'from'>): number {
+  const f = r.from;
+  if (typeof f === 'number' && Number.isFinite(f) && f >= 0 && f < r.by) return Math.floor(f);
+  return Math.max(0, r.by - DEFAULT_WINDOW_MIN);
+}
+
+/** Today's hearings that count for this routine: from the window start up to now. */
+export function countedHearings(r: Pick<Routine, 'by' | 'from'>, heardToday: number[], nowMin: number): number[] {
+  const start = windowStart(r);
+  return heardToday.filter((m) => m >= start && m <= nowMin);
+}
+
 /**
  * Where a routine stands today.
- * `heardToday` = minutes after midnight of today's detections of any of its sounds.
+ * `heardToday` = minutes after midnight of today's detections of any of its sounds; only those
+ * inside the watch window (`windowStart` .. now) count.
  */
 export function routineState(r: Routine, heardToday: number[], nowMin: number, weekday: number): RoutineState {
   if (!r.on || r.soundIds.length === 0) return 'off';
   if (r.days.length > 0 && !r.days.includes(weekday)) return 'not_today';
-  if (heardToday.some((m) => m <= nowMin)) return 'done';
+  if (countedHearings(r, heardToday, nowMin).length > 0) return 'done';
   return nowMin >= r.by ? 'missed' : 'waiting';
 }
 

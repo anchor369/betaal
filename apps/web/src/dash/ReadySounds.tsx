@@ -52,8 +52,9 @@ export function ReadySoundsList() {
       <div>
         <h2 className="text-xl font-bold">{t('readyTitle')}</h2>
         <p className="text-base text-haze">{t('readyHint')}</p>
+        <p className="text-base text-haze">{t('readyTestHint')}</p>
       </div>
-      <ul className="grid gap-2 sm:grid-cols-2">
+      <ul className="stagger grid gap-2 sm:grid-cols-2">
         {READY_SOUNDS.map((r) => {
           const on = !!rowFor(r);
           return (
@@ -63,6 +64,12 @@ export function ReadySoundsList() {
               </span>
               <div className="min-w-0 flex-1">
                 <Switch checked={on} onChange={(v) => busy === null && void toggle(r, v)} label={r.name[lang]} hint={busy === r.key ? '…' : r.severity === 'critical' ? t('readyUrgent') : undefined} />
+                <p className="text-sm text-haze">
+                  {t('readyListensFor', { labels: r.labels.slice(0, 3).join(' · ') })} ·{' '}
+                  <a href={`https://freesound.org/search/?q=${encodeURIComponent(TEST_QUERY[r.key] ?? r.name.en)}`} target="_blank" rel="noreferrer" className="font-semibold text-lamp underline">
+                    {t('findTestSound')}
+                  </a>
+                </p>
               </div>
             </li>
           );
@@ -71,3 +78,19 @@ export function ReadySoundsList() {
     </div>
   );
 }
+
+/** Search words for a free example clip (freesound.org, Creative Commons) to test each sound. */
+const TEST_QUERY: Record<string, string> = {
+  smoke: 'smoke alarm beeping',
+  baby: 'baby crying',
+  shout: 'man shouting',
+  glass: 'glass breaking',
+  doorbell: 'doorbell ding dong',
+  knock: 'knocking on door',
+  cooker: 'pressure cooker whistle',
+  beep: 'microwave beep',
+  water: 'tap water running',
+  phone: 'old telephone ringing',
+  dog: 'dog barking',
+  siren: 'ambulance siren',
+};

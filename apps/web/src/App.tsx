@@ -10,14 +10,30 @@ import { AlertProvider, AlertTakeover, type AlertSync } from './alerts'
 import { SetAlertSyncContext } from './alerts/supabaseSync'
 import { I18nProvider, useI18n } from './i18n'
 import { savedSensor } from './lib/home'
+import { sendFeedback } from './lib/data'
+import { useToast } from './ui'
 
 applyTextSize()
 
 /** Full-screen alert on every page, in this device's language. */
 function LocalTakeover() {
   const { t } = useI18n()
+  const { toast } = useToast()
   return (
     <AlertTakeover
+      notThis={(name) => (name ? t('fbNotThis', { name }) : t('fbFalseAlarm'))}
+      onWrong={async (a) => {
+        const w = a.wrong
+        if (!w) return
+        try {
+          // The Betaal that heard it uploads that moment's embedding as a negative (spec 08).
+          await sendFeedback({ id: crypto.randomUUID(), home_id: w.homeId, kind: 'wrong', alert_id: w.alertId, event_id: null, sound_id: w.soundId, device_id: w.deviceId })
+          toast(t('fbThanksWrong', { name: a.subject ?? t('thatSound') }))
+        } catch (e) {
+          toast(t('saveFailed', { msg: (e as Error).message }), { tone: 'error' })
+          throw e
+        }
+      }}
       labels={{ critical: t('sev_critical'), warning: t('sev_warning'), info: t('sev_info'), success: t('sev_success') }}
       gotIt={t('gotIt')}
       more={(n) => t('moreWaiting', { n })}
