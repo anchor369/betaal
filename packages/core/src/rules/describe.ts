@@ -19,9 +19,9 @@ const STOVE_TIP: Record<Lang, string> = {
 }
 
 function fill(template: string, vars: Record<string, string | number>): string {
-  return Object.entries(vars).reduce(
-    (s, [k, v]) => s.split(`{${k}}`).join(String(v)),
-    template,
+  // Single pass: substituted values (e.g. user-given names) are never re-scanned.
+  return template.replace(/\{(\w+)\}/g, (m, k: string) =>
+    Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m,
   )
 }
 

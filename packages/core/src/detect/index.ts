@@ -13,3 +13,4 @@ export {
 export { shouldFire, evaluate } from "./background"
 export { resampleLinear } from "./resample"
 export { frameRms } from "./audio"
+export { matchWithNegatives, raiseThreshold, addNegative, NEGATIVE_MARGIN, THRESHOLD_STEP, THRESHOLD_MAX, MAX_NEGATIVES, NEAR_DUPLICATE_COSINE, type Negative, type NegativeMatch } from "./negatives"

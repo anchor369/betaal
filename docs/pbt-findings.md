@@ -85,3 +85,15 @@ soundId = "constructor", names = {}, lang = "en"
 **Now guarded by:** `describe.test.ts` property test — `alertMessage: no placeholders, non-empty, for all kinds and languages` (500 runs).
 
 **Files changed:** `packages/core/src/rules/describe.ts`
+
+## 2026-12-03 - describe.ts: user-given name containing a placeholder was re-substituted
+
+**Property:** `alertMessage: no placeholders, non-empty, for all kinds and languages` (seed 2071667485)
+
+**Counterexample (shrunk):** `rule {kind: stopped_early, machineId: "e", expectedMinutes: 1}, names {e: "{ "}, lang en` -> text `{  stopped after 10 minutes`.
+
+**Root cause:** the assertion `not.toMatch(/[{}]/)` rejected a legitimate user name containing `{` (test too strict vs spec 02 task 3.1: no *unreplaced placeholders*). Investigating it exposed a real bug: `fill` replaced placeholders sequentially, so a name like `{n}` was itself replaced by the count.
+
+**Fix:** `fill` is now a single-pass regex replace; the generator excludes braces from names. Guarded by unit test "a sound named {n} stays literal".
+
+**Files changed:** `packages/core/src/rules/describe.ts`, `describe.test.ts`

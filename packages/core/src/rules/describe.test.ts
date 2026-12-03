@@ -359,7 +359,7 @@ describe("Property: no placeholders survive", () => {
 
   const anyNames = fc.dictionary(
     fc.string({ minLength: 1, maxLength: 20 }),
-    fc.string({ minLength: 1, maxLength: 30 }),
+    fc.string({ minLength: 1, maxLength: 30 }).filter((s) => !/[{}]/.test(s)), // braces in a user name look like unreplaced placeholders
   )
 
   it("describeRule: no placeholders, non-empty, for all kinds and languages", () => {
@@ -398,5 +398,12 @@ describe("Property: no placeholders survive", () => {
       }),
       { numRuns: 500 },
     )
+  })
+})
+
+describe("fill: substituted names are not re-scanned", () => {
+  it("a sound named {n} stays literal", () => {
+    const rule = RuleSchema.parse({ id: "r", name: "x", enabled: true, severity: "info", kind: "sound_count", soundId: "s", count: 3, windowSeconds: 60 })
+    expect(describeRule(rule, { s: "{n}" }, "en")).toBe("Alert me after 3 {n} sounds")
   })
 })
