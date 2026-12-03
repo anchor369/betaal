@@ -635,6 +635,15 @@ export const en = {
   thisBetaalName: 'This Betaal\'s name',
   manageSoundsHere: 'Manage sounds here',
   renamedTo: 'Renamed to {name}',
+  pushTitle: 'Family phones',
+  pushNone: 'Missed routines and unanswered alerts are sent to the family through the free ntfy app. Not set up yet, so nothing is sent.',
+  pushCreate: 'Set up family phones',
+  pushHow: 'On each family phone: install the free "ntfy" app, tap +, and subscribe to this topic. Keep it private: anyone with the name can read it.',
+  pushTest: 'Send a test push',
+  pushOpenWeb: 'Open in browser',
+  pushTestMsg: 'Betaal test: family phones are set up.',
+  pushTestSent: 'Sent. It should arrive on subscribed phones in a few seconds.',
+  pushTestFailed: 'Could not reach ntfy.sh. Check the internet connection.',
 };
 
 export type Dict = Record<keyof typeof en, string>;

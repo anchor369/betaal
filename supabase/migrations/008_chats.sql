@@ -24,6 +24,8 @@ create table if not exists public.chat_messages (
 create index if not exists chat_messages_chat on public.chat_messages (chat_id, created_at);
 create index if not exists chat_messages_home on public.chat_messages (home_id);
 
+grant select, insert, update, delete on public.chats, public.chat_messages to authenticated;
+
 alter table public.chats enable row level security;
 alter table public.chat_messages enable row level security;
 

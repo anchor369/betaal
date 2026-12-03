@@ -4,6 +4,7 @@ import { listEventsBetween, updateHome, type FullEventRow } from '../lib/data';
 import { DEFAULT_ESCALATION, countedHearings, firstTimesPerDay, fmtMinutes, routineState, suggestDeadline, windowStart, type Escalation, type Routine, type RoutineState } from '../lib/guardian';
 import { Button, Field, Icon, inputClass, Segmented, Sheet, Switch, useToast } from '../ui';
 import { useHome } from './HomeData';
+import { randomTopic, sendNtfy } from '../alerts/ntfy';
 
 const toTime = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 const fromTime = (s: string) => {
@@ -157,6 +158,7 @@ export function GuardianTab() {
         </div>
       )}
 
+      <FamilyPushCard />
       <EscalationCard />
 
       {edit && (
@@ -286,5 +288,61 @@ export function EscalationCard() {
       )}
       {esc.on && !topic && <p className="rounded-xl bg-lamp/20 p-3 text-base">{t('escNeedTopic')}</p>}
     </fieldset>
+  );
+}
+
+/**
+ * Where "the family's phones" are: one ntfy topic for the home. Routine and escalation pushes go
+ * nowhere without it, so this card makes the setup one tap and lets you test it.
+ */
+export function FamilyPushCard() {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const h = useHome();
+  const topic = h.home?.ntfy_topic ?? '';
+  const [busy, setBusy] = useState<'create' | 'test' | null>(null);
+  const create = async () => {
+    if (!h.homeId) return;
+    setBusy('create');
+    try {
+      await updateHome(h.homeId, { ntfy_topic: randomTopic() });
+      await h.reload('home');
+      toast(t('savedToast'));
+    } catch (e) {
+      toast(t('saveFailed', { msg: (e as Error).message }), { tone: 'error' });
+    }
+    setBusy(null);
+  };
+  const test = async () => {
+    setBusy('test');
+    const ok = await sendNtfy(topic, 'warning', t('pushTestMsg'));
+    toast(ok ? t('pushTestSent') : t('pushTestFailed'), { tone: ok ? 'info' : 'error' });
+    setBusy(null);
+  };
+  return (
+    <section className={`flex flex-col gap-3 rounded-3xl p-5 ${topic ? 'bg-card' : 'border-2 border-lamp bg-lamp/10'}`}>
+      <p className="text-xl font-extrabold">📱 {t('pushTitle')}</p>
+      {topic ? (
+        <>
+          <p className="text-base text-haze">{t('pushHow')}</p>
+          <p className="select-all break-all rounded-2xl bg-sky px-4 py-3 font-mono text-lg font-bold text-lamp">{topic}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" loading={busy === 'test'} onClick={() => void test()}>
+              {t('pushTest')}
+            </Button>
+            <a href={`https://ntfy.sh/${encodeURIComponent(topic)}`} target="_blank" rel="noreferrer" className="press flex h-11 items-center rounded-2xl border-2 border-wall px-4 font-bold">
+              {t('pushOpenWeb')} ↗
+            </a>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="text-base">{t('pushNone')}</p>
+          <Button className="self-start" loading={busy === 'create'} disabled={!h.isOwner} onClick={() => void create()}>
+            {t('pushCreate')}
+          </Button>
+        </>
+      )}
+    </section>
   );
 }
