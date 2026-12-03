@@ -622,4 +622,6 @@ export const kn: Dict = {
   pushTestMsg: 'Betaal ಪರೀಕ್ಷೆ: ಕುಟುಂಬದ ಫೋನ್‌ಗಳು ಸಿದ್ಧ.',
   pushTestSent: 'ಕಳುಹಿಸಲಾಗಿದೆ. ಸಬ್‌ಸ್ಕ್ರೈಬ್ ಮಾಡಿದ ಫೋನ್‌ಗಳಲ್ಲಿ ಕೆಲವು ಸೆಕೆಂಡುಗಳಲ್ಲಿ ಬರಬೇಕು.',
   pushTestFailed: 'ntfy.sh ತಲುಪಲಾಗಲಿಲ್ಲ. ಇಂಟರ್ನೆಟ್ ಪರಿಶೀಲಿಸಿ.',
+  updateReady: 'Betaal ನ ಹೊಸ ಆವೃತ್ತಿ ಸಿದ್ಧವಾಗಿದೆ.',
+  updateReload: 'ಮರುಲೋಡ್ ಮಾಡಿ',
 };

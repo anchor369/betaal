@@ -622,4 +622,6 @@ export const hi: Dict = {
   pushTestMsg: 'Betaal टेस्ट: परिवार के फ़ोन तैयार हैं।',
   pushTestSent: 'भेज दिया। सब्सक्राइब किए फ़ोन पर कुछ सेकंड में आना चाहिए।',
   pushTestFailed: 'ntfy.sh तक नहीं पहुँच सके। इंटरनेट देखें।',
+  updateReady: 'Betaal का नया संस्करण तैयार है।',
+  updateReload: 'रीलोड करें',
 };

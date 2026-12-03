@@ -644,6 +644,8 @@ export const en = {
   pushTestMsg: 'Betaal test: family phones are set up.',
   pushTestSent: 'Sent. It should arrive on subscribed phones in a few seconds.',
   pushTestFailed: 'Could not reach ntfy.sh. Check the internet connection.',
+  updateReady: 'A new version of Betaal is ready.',
+  updateReload: 'Reload',
 };
 
 export type Dict = Record<keyof typeof en, string>;

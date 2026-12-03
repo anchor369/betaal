@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import {
   createContext,
   useCallback,
@@ -166,7 +167,8 @@ export function Sheet({ open, onClose, title, children, wide = false }: { open: 
     };
   }, [open]);
   if (!open) return null;
-  return (
+  // Rendered into <body>: a transformed or animated ancestor can never move or clip the sheet.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
       <button type="button" aria-label="Close" onClick={onClose} className="fade-in absolute inset-0 bg-deep/75 backdrop-blur-[2px]" />
       <div
@@ -187,7 +189,8 @@ export function Sheet({ open, onClose, title, children, wide = false }: { open: 
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

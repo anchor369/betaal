@@ -12,6 +12,7 @@ import { I18nProvider, useI18n } from './i18n'
 import { savedSensor } from './lib/home'
 import { sendFeedback } from './lib/data'
 import { useToast } from './ui'
+import { useNewVersion } from './lib/useNewVersion'
 
 applyTextSize()
 
@@ -43,6 +44,21 @@ function LocalTakeover() {
   )
 }
 
+/** "A new version is ready": shown on every screen after a deploy, one tap reloads. */
+function UpdateBanner() {
+  const { t } = useI18n()
+  const newer = useNewVersion()
+  if (!newer) return null
+  return (
+    <div role="status" className="pop-in fixed inset-x-0 top-2 z-[70] mx-auto flex w-[min(94vw,440px)] items-center gap-3 rounded-2xl border-2 border-lamp bg-card px-4 py-3 text-moon shadow-2xl">
+      <span className="min-w-0 flex-1 text-base font-semibold">{t('updateReady')}</span>
+      <button type="button" onClick={() => window.location.reload()} className="press h-11 shrink-0 rounded-xl bg-lamp px-4 font-bold text-sky">
+        {t('updateReload')}
+      </button>
+    </div>
+  )
+}
+
 /**
  * Routes: /s is a Betaal phone (pairs with ?pair=CODE); everything else is the family dashboard
  * (Home, /history, /money, /chat, /manage, /device/:id, /settings). A paired Betaal opening / goes
@@ -68,6 +84,7 @@ export default function App() {
                 <Route path="/*" element={<DashboardApp />} />
               </Routes>
               <LocalTakeover />
+              <UpdateBanner />
             </BrowserRouter>
           )}
           </ToastProvider>
