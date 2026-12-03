@@ -592,4 +592,11 @@ export const hi: Dict = {
   sugBetaals: 'कौन-से बेताल ऑनलाइन हैं?',
   teachAsked: 'डैशबोर्ड ने इस बेताल पर “{name}” सिखाने को कहा है।',
   teachStart: 'सिखाना शुरू करो',
+  chatNew: 'नई बातचीत',
+  chatList: 'आपकी बातचीत',
+  chatNoChats: 'अभी कोई बातचीत नहीं। कुछ पूछकर शुरू करें।',
+  chatDelete: 'बातचीत {name} हटाएँ',
+  chatDeleteYes: 'हटाएँ',
+  chatLocalOnly: 'बातचीत अभी सिंक नहीं हो रही। ये इसी स्क्रीन पर रखी हैं।',
+  tabAsk: 'पूछें',
 };

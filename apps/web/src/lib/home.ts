@@ -160,6 +160,12 @@ export function savedSensor(): SensorIdentity | null {
   }
 }
 
+/** Keep the saved name in step with the server (renamed from a dashboard or the chat). */
+export function updateSensorName(deviceId: string, name: string): void {
+  const cur = savedSensor();
+  if (cur && cur.deviceId === deviceId && cur.name !== name) localStorage.setItem(DEVICE_KEY, JSON.stringify({ ...cur, name }));
+}
+
 /** Stop being a Betaal on this phone. The id is remembered so a re-pair restores the same Betaal. */
 export function forgetSensor(): void {
   const id = savedSensor()?.deviceId;

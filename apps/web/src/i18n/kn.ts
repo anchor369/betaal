@@ -592,4 +592,11 @@ export const kn: Dict = {
   sugBetaals: 'ಯಾವ ಬೇತಾಳಗಳು ಆನ್‌ಲೈನ್‌ನಲ್ಲಿವೆ?',
   teachAsked: 'ಡ್ಯಾಶ್‌ಬೋರ್ಡ್ ಈ ಬೇತಾಳದಲ್ಲಿ “{name}” ಕಲಿಸಲು ಕೇಳಿದೆ.',
   teachStart: 'ಕಲಿಸಲು ಶುರು ಮಾಡಿ',
+  chatNew: 'ಹೊಸ ಚಾಟ್',
+  chatList: 'ನಿಮ್ಮ ಚಾಟ್‌ಗಳು',
+  chatNoChats: 'ಇನ್ನೂ ಚಾಟ್ ಇಲ್ಲ. ಏನಾದರೂ ಕೇಳಿ ಶುರು ಮಾಡಿ.',
+  chatDelete: '{name} ಚಾಟ್ ಅಳಿಸಿ',
+  chatDeleteYes: 'ಅಳಿಸಿ',
+  chatLocalOnly: 'ಚಾಟ್‌ಗಳು ಈಗ ಸಿಂಕ್ ಆಗುತ್ತಿಲ್ಲ. ಇವು ಈ ಸ್ಕ್ರೀನ್‌ನಲ್ಲೇ ಇವೆ.',
+  tabAsk: 'ಕೇಳಿ',
 };

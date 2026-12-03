@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { describeRule, finalizeCompiled, type Rule } from '@betaal/core';
 import { useDuration, useI18n, VOICE, type Key } from '../i18n';
-import { listAlertsBetween, listEventsBetween, saveRule, type FullEventRow } from '../lib/data';
+import { listAlertsBetween, listEventsBetween, saveRule, watchTable, type FullEventRow } from '../lib/data';
 import { composerText } from '../rules/composerText';
 import { Button, haptic, Icon, MiniGhost, useToast } from '../ui';
 import { useHome, type HomeData } from './HomeData';
 import { Shell } from './Shell';
 import { describeAction, parseAction, runAction, type ChatAction } from './chatActions';
 import { isOnline } from '../lib/home';
+import { addChatMessage, chatTitle, createChat, deleteChat, listChatMessages, listChats, patchChatMessage, type ChatMsgRow, type ChatRow } from '../lib/chats';
 import { minutesIn, periodRange, rupees, runsOf, type Period } from './stats';
 import { useDictation } from './useDictation';
 
@@ -25,17 +26,193 @@ interface Msg {
   big?: string;
 }
 
-// One conversation per home (a phone can switch homes by signing in).
-const storeKey = (homeId: string | null) => `betaal.chat.v1.${homeId ?? 'none'}`;
 const MAX_CHARS = 300;
+const curKey = (homeId: string | null) => `betaal.chat.cur.v2.${homeId ?? 'none'}`;
+const cacheKey = (chatId: string) => `betaal.chat.msgs.v2.${chatId}`;
 
-function loadMsgs(homeId: string | null): Msg[] {
+function readCache(chatId: string | null): Msg[] {
+  if (!chatId) return [];
   try {
-    const raw = JSON.parse(localStorage.getItem(storeKey(homeId)) ?? '[]') as Msg[];
-    return Array.isArray(raw) ? raw.slice(-40) : [];
+    const raw = JSON.parse(localStorage.getItem(cacheKey(chatId)) ?? '[]') as Msg[];
+    return Array.isArray(raw) ? raw.slice(-60) : [];
   } catch {
     return [];
   }
+}
+function writeCache(chatId: string, msgs: Msg[]): void {
+  try {
+    localStorage.setItem(cacheKey(chatId), JSON.stringify(msgs.slice(-60)));
+  } catch {
+    /* storage full: the server copy is the real one */
+  }
+}
+
+function toMsg(r: ChatMsgRow): Msg {
+  const b = r.body as Partial<Msg>;
+  return { ...b, id: r.id, role: r.role, text: typeof b.text === 'string' ? b.text : '', at: Date.parse(r.created_at) };
+}
+function bodyOf(m: Msg): Record<string, unknown> {
+  const { id: _i, role: _r, at: _a, ...body } = m;
+  return body as Record<string, unknown>;
+}
+
+/**
+ * The home's conversations, live on every screen and Betaal (migration 008). Falls back to
+ * this device only (localStorage) if the tables are missing or the network is down.
+ */
+function useChats(homeId: string | null, deviceId: string | null) {
+  const [chats, setChats] = useState<ChatRow[]>([]);
+  const [chatId, setChatIdState] = useState<string | null>(() => (homeId ? localStorage.getItem(curKey(homeId)) : null));
+  const [msgs, setMsgs] = useState<Msg[]>(() => readCache(chatId));
+  const [cloud, setCloud] = useState(true);
+  const msgsRef = useRef(msgs);
+  msgsRef.current = msgs;
+  const idRef = useRef(chatId);
+  idRef.current = chatId;
+  const created = useRef(new Map<string, Promise<void>>());
+
+  const setChatId = useCallback(
+    (id: string | null) => {
+      idRef.current = id;
+      setChatIdState(id);
+      if (!homeId) return;
+      if (id) localStorage.setItem(curKey(homeId), id);
+      else localStorage.removeItem(curKey(homeId));
+    },
+    [homeId],
+  );
+
+  const reloadChats = useCallback(async () => {
+    if (!homeId) return [];
+    try {
+      const list = await listChats(homeId);
+      setChats(list);
+      setCloud(true);
+      return list;
+    } catch {
+      setCloud(false);
+      return null;
+    }
+  }, [homeId]);
+
+  const open = useCallback(
+    async (id: string | null) => {
+      setChatId(id);
+      setMsgs(readCache(id));
+      if (!id) return;
+      try {
+        const rows = await listChatMessages(id);
+        if (idRef.current === id) setMsgs(rows.map(toMsg));
+      } catch {
+        /* keep the cached copy */
+      }
+    },
+    [setChatId],
+  );
+
+  // First load: reopen this device's last conversation, else the home's newest.
+  useEffect(() => {
+    if (!homeId) return;
+    let stop = false;
+    void reloadChats().then((list) => {
+      if (stop || !list) return;
+      const cur = idRef.current;
+      if (cur && list.some((c) => c.id === cur)) void open(cur);
+      else if (cur && created.current.has(cur)) return;
+      else void open(list[0]?.id ?? null);
+    });
+    return () => {
+      stop = true;
+    };
+  }, [homeId, reloadChats, open]);
+
+  // Live: messages from other screens, new or deleted conversations.
+  useEffect(() => {
+    if (!homeId) return;
+    const offs = [
+      watchTable<ChatMsgRow>(homeId, 'chat_messages', (c) => {
+        const row = c.row;
+        if (row && row.chat_id === idRef.current) {
+          const m = toMsg(row);
+          setMsgs((p) => {
+            const i = p.findIndex((x) => x.id === m.id);
+            if (i >= 0) return p.map((x) => (x.id === m.id ? { ...m, at: x.at } : x));
+            return [...p, m].sort((a, b) => a.at - b.at);
+          });
+        }
+        if (c.type === 'INSERT') void reloadChats();
+      }),
+      watchTable<ChatRow>(homeId, 'chats', () => {
+        void reloadChats().then((list) => {
+          const cur = idRef.current;
+          if (list && cur && !list.some((x) => x.id === cur) && !created.current.has(cur)) void open(null);
+        });
+      }),
+    ];
+    const onVis = () => {
+      if (document.visibilityState !== 'visible') return;
+      void reloadChats();
+      if (idRef.current) void open(idRef.current);
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      offs.forEach((o) => o());
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [homeId, reloadChats, open]);
+
+  useEffect(() => {
+    if (chatId) writeCache(chatId, msgs);
+  }, [chatId, msgs]);
+
+  /** Add a message; the first one starts a new conversation titled after it. */
+  const push = useCallback(
+    (m: Omit<Msg, 'id' | 'at'>) => {
+      if (!homeId) return;
+      const msg: Msg = { ...m, id: crypto.randomUUID(), at: Date.now() };
+      let id = idRef.current;
+      if (!id) {
+        id = crypto.randomUUID();
+        const title = chatTitle(m.text);
+        const p = createChat(homeId, id, title).then(() => void reloadChats());
+        created.current.set(id, p);
+        setChats((c) => [{ id: id!, home_id: homeId, title, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }, ...c]);
+        setChatId(id);
+      }
+      setMsgs((p) => [...p, msg]);
+      const chat = id;
+      void (created.current.get(chat) ?? Promise.resolve())
+        .then(() => addChatMessage({ id: msg.id, chat_id: chat, home_id: homeId, role: msg.role, body: bodyOf(msg), device_id: deviceId, created_at: new Date(msg.at).toISOString() }))
+        .then(() => setCloud(true))
+        .catch(() => setCloud(false));
+    },
+    [homeId, deviceId, reloadChats, setChatId],
+  );
+
+  /** Change a message everywhere (rule saved, action done or cancelled). */
+  const patch = useCallback((id: string, change: Partial<Msg>) => {
+    const cur = msgsRef.current.find((x) => x.id === id);
+    if (!cur) return;
+    const next = { ...cur, ...change };
+    setMsgs((p) => p.map((x) => (x.id === id ? next : x)));
+    void patchChatMessage(id, bodyOf(next)).catch(() => setCloud(false));
+  }, []);
+
+  const remove = useCallback(
+    async (id: string) => {
+      setChats((c) => c.filter((x) => x.id !== id));
+      localStorage.removeItem(cacheKey(id));
+      if (idRef.current === id) void open(null);
+      try {
+        await deleteChat(id);
+      } catch {
+        void reloadChats();
+      }
+    },
+    [open, reloadChats],
+  );
+
+  return { chats, chatId, msgs, cloud, open, push, patch, remove };
 }
 
 type T = (k: Key, v?: Record<string, string | number>) => string;
@@ -117,7 +294,8 @@ async function answer(h: HomeData, t: T, dur: (ms: number) => string, topic: str
 
 /**
  * The chat itself: messages + composer in a column that fills its parent.
- * Used by the Ask page and by the floating chat bubble (same conversation, kept in localStorage).
+ * Used by the Ask page, the floating chat bubble and the Betaal phone's Ask tab. Conversations
+ * are shared by the whole home and stay live everywhere.
  */
 export function ChatPanel({ compact = false }: { compact?: boolean }) {
   const { t, lang } = useI18n();
@@ -125,7 +303,9 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
   const { toast } = useToast();
   const h = useHome();
   const cs = composerText[lang];
-  const [msgs, setMsgs] = useState<Msg[]>(() => loadMsgs(h.homeId));
+  const { chats, chatId, msgs, cloud, open, push, patch, remove } = useChats(h.homeId, h.myDeviceId);
+  const [showList, setShowList] = useState(false);
+  const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
@@ -133,7 +313,6 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
   const dict = useDictation(VOICE[lang], (s) => setText(s.slice(0, MAX_CHARS)));
 
   useEffect(() => {
-    localStorage.setItem(storeKey(h.homeId), JSON.stringify(msgs.slice(-40)));
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [msgs]);
 
@@ -157,8 +336,6 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
     out.push(t('sugBetaals'));
     return out.slice(0, 7);
   }, [h.sounds, h.machines, t, cs]);
-
-  const push = (m: Omit<Msg, 'id' | 'at'>) => setMsgs((p) => [...p, { ...m, id: crypto.randomUUID(), at: Date.now() }]);
 
   const send = async (raw: string) => {
     const said = raw.trim().slice(0, MAX_CHARS);
@@ -224,7 +401,7 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
     if (!m.action) return;
     try {
       const said = await runAction(m.action, h, t, lang);
-      setMsgs((p) => p.map((x) => (x.id === m.id ? { ...x, done: true } : x)));
+      patch(m.id, { done: true });
       push({ role: 'betaal', kind: 'chat', text: said });
     } catch (e) {
       toast(t('saveFailed', { msg: (e as Error).message }), { tone: 'error' });
@@ -235,7 +412,7 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
     if (!m.rule || !h.homeId) return;
     try {
       await saveRule(h.homeId, { ...m.rule, name: describeRule(m.rule, h.names, 'en') });
-      setMsgs((p) => p.map((x) => (x.id === m.id ? { ...x, saved: true } : x)));
+      patch(m.id, { saved: true });
       toast(t('ruleSavedToast'));
       void h.reload('rules');
     } catch (e) {
@@ -245,7 +422,80 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1 pb-4">
+      <div className="flex shrink-0 items-center gap-2 border-b border-wall px-1 pb-2">
+        <button
+          type="button"
+          onClick={() => {
+            haptic();
+            setShowList((v) => !v);
+            setConfirmDel(null);
+          }}
+          aria-expanded={showList}
+          className="press flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-2xl px-3 text-left text-lg font-bold hover:bg-card"
+        >
+          <Icon name="history" size={22} />
+          <span className="truncate">{showList ? t('chatList') : (chats.find((c) => c.id === chatId)?.title || t('chatNew'))}</span>
+          <span className={`shrink-0 transition-transform ${showList ? 'rotate-90' : ''}`}>
+            <Icon name="chevron" size={18} />
+          </span>
+        </button>
+        <Button
+          size="sm"
+          variant="moon"
+          className="shrink-0 whitespace-nowrap"
+          icon={<Icon name="plus" size={18} />}
+          onClick={() => {
+            void open(null);
+            setShowList(false);
+            inputRef.current?.focus();
+          }}
+        >
+          {t('chatNew')}
+        </Button>
+      </div>
+      {!cloud && <p className="shrink-0 px-2 pt-2 text-sm text-haze">{t('chatLocalOnly')}</p>}
+      {showList ? (
+        <div className="thin-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1 py-3">
+          {chats.length === 0 && <p className="py-6 text-center text-lg text-haze">{t('chatNoChats')}</p>}
+          <ul className="flex flex-col gap-2">
+            {chats.map((c) => (
+              <li key={c.id} className={`flex items-center gap-2 rounded-2xl bg-card p-2 ${c.id === chatId ? 'ring-2 ring-lamp' : ''}`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void open(c.id);
+                    setShowList(false);
+                  }}
+                  className="press flex min-h-12 min-w-0 flex-1 flex-col items-start rounded-xl px-2 text-left"
+                >
+                  <span className="w-full truncate text-lg font-bold">{c.title || t('chatNew')}</span>
+                  {(() => {
+                    const ms = Date.parse(c.updated_at || c.created_at);
+                    return Number.isFinite(ms) ? <span className="text-sm text-haze">{new Date(ms).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span> : null;
+                  })()}
+                </button>
+                {confirmDel === c.id ? (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => {
+                      setConfirmDel(null);
+                      void remove(c.id);
+                    }}
+                  >
+                    {t('chatDeleteYes')}
+                  </Button>
+                ) : (
+                  <button type="button" onClick={() => setConfirmDel(c.id)} aria-label={t('chatDelete', { name: c.title })} className="press flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-haze hover:text-coral">
+                    <Icon name="trash" size={22} />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1 pb-4 pt-3">
         {msgs.length === 0 && (
           <div className="fade-in flex flex-col items-center gap-3 py-6 text-center">
             <span className="ghost-bob">
@@ -296,7 +546,7 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
                         <Button size="sm" onClick={() => void doAction(m)}>
                           {t('actDoIt')}
                         </Button>
-                        <Button size="sm" variant="quiet" onClick={() => setMsgs((p) => p.map((x) => (x.id === m.id ? { ...x, done: true, text: `${x.text} (${t('cancel')})` } : x)))}>
+                        <Button size="sm" variant="quiet" onClick={() => patch(m.id, { done: true, text: `${m.text} (${t('cancel')})` })}>
                           {t('cancel')}
                         </Button>
                       </>
@@ -328,6 +578,7 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
         </ol>
         <div ref={endRef} />
       </div>
+      )}
 
       <div className="shrink-0 border-t border-wall bg-deep/95 px-2 py-3">
         <div className="mx-auto flex max-w-3xl flex-col gap-2">
@@ -338,11 +589,6 @@ export function ChatPanel({ compact = false }: { compact?: boolean }) {
                   {s}
                 </button>
               ))}
-              {msgs.length > 0 && (
-                <button type="button" onClick={() => setMsgs([])} className="press shrink-0 rounded-full px-4 py-2 text-base font-semibold text-haze underline">
-                  {t('chatClear')}
-                </button>
-              )}
             </div>
           )}
           <form

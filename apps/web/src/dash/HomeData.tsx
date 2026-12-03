@@ -85,7 +85,11 @@ export function devicePrefsOf(d: DeviceRow | undefined | null, kind: 'sensor' | 
   return { ...base, ...raw };
 }
 
-export function HomeDataProvider({ children }: { children: ReactNode }) {
+/**
+ * `sensor`: used inside a Betaal phone (its Ask tab). The phone is already a device with its own
+ * heartbeat, alerts and Guardian, so none of the dashboard side effects run.
+ */
+export function HomeDataProvider({ children, sensor }: { children: ReactNode; sensor?: SensorIdentity }) {
   const { lang } = useI18n();
   const { updateSettings } = useAlerts();
   const [status, setStatus] = useState<HomeStatus>(supabaseConfigured ? 'loading' : 'unconfigured');
@@ -109,6 +113,10 @@ export function HomeDataProvider({ children }: { children: ReactNode }) {
   // Which home? (null → sign in or start a new one)
   useEffect(() => {
     if (!supabaseConfigured) return;
+    if (sensor) {
+      setHomeId(sensor.homeId);
+      return;
+    }
     findHome()
       .then((h) => {
         if (h) setHomeId(h);
@@ -118,7 +126,7 @@ export function HomeDataProvider({ children }: { children: ReactNode }) {
         setError(e.message);
         setStatus('error');
       });
-  }, []);
+  }, [sensor?.homeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const hRef = useRef<string | null>(null);
   hRef.current = homeId;
@@ -149,9 +157,11 @@ export function HomeDataProvider({ children }: { children: ReactNode }) {
     if (!homeId) return;
     setStatus('loading');
     void reload('all');
-    registerDashboard(homeId)
-      .then(setMyDeviceId)
-      .catch(() => setMyDeviceId(null));
+    if (sensor) setMyDeviceId(sensor.deviceId);
+    else
+      registerDashboard(homeId)
+        .then(setMyDeviceId)
+        .catch(() => setMyDeviceId(null));
     myRole(homeId).then(setRole).catch(() => setRole(null));
     const offs = [
       watchTable<FullEventRow>(homeId, 'events', (c) => {
@@ -184,10 +194,10 @@ export function HomeDataProvider({ children }: { children: ReactNode }) {
       window.clearInterval(poll);
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [homeId, reload]);
+  }, [homeId, reload]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // This dashboard shows online, like a Betaal.
-  useEffect(() => (myDeviceId ? startHeartbeat(myDeviceId) : undefined), [myDeviceId]);
+  // This dashboard shows online, like a Betaal (a Betaal phone already beats on its own).
+  useEffect(() => (myDeviceId && !sensor ? startHeartbeat(myDeviceId) : undefined), [myDeviceId, sensor]);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 5_000);
@@ -208,12 +218,13 @@ export function HomeDataProvider({ children }: { children: ReactNode }) {
   const me = devices.find((d) => d.id === myDeviceId);
   const prefsKey = JSON.stringify(me?.alert_prefs ?? {});
   useEffect(() => {
+    if (sensor) return;
     const p = devicePrefsOf(me, 'dashboard');
     updateSettings({ speakMode: p.speak, sound: p.sound, vibrate: p.vibrate, torchPref: p.torch, volume: p.volume });
   }, [prefsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const quietKey = JSON.stringify(home?.prefs?.quiet ?? null);
   useEffect(() => {
-    if (home?.prefs?.quiet) updateSettings({ quiet: home.prefs.quiet });
+    if (!sensor && home?.prefs?.quiet) updateSettings({ quiet: home.prefs.quiet });
   }, [quietKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const names = useMemo(() => {
@@ -252,11 +263,11 @@ export function HomeDataProvider({ children }: { children: ReactNode }) {
     },
     [ruleMap, names, lang, devices, sounds],
   );
-  useHomeAlertSync(homeId, render);
+  useHomeAlertSync(sensor ? null : homeId, render);
 
   // With no Betaal online, an open dashboard runs Routine Guardian and escalation instead.
   const noBetaalOnline = !sensors.some((d) => isOnline(d.last_seen, now));
-  useGuardianRunner({ active: status === 'ready' && noBetaalOnline, homeId, home, sounds, names });
+  useGuardianRunner({ active: !sensor && status === 'ready' && noBetaalOnline, homeId, home, sounds, names });
 
   const ack = useCallback(async (id: string) => {
     setAlerts((p) => p.map((a) => (a.id === id ? { ...a, acknowledged_at: new Date().toISOString() } : a)));

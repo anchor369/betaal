@@ -30,7 +30,9 @@ import {
   type SoundRow,
   type StoredRule,
 } from '../lib/data';
-import { forgetSensor, joinHome, listDevices, savedSensor, startHeartbeat, type DeviceRow, type HeartbeatStatus, type SensorIdentity } from '../lib/home';
+import { HomeDataProvider } from '../dash/HomeData';
+import { ChatPanel } from '../dash/ChatPage';
+import { forgetSensor, joinHome, listDevices, savedSensor, startHeartbeat, updateSensorName, type DeviceRow, type HeartbeatStatus, type SensorIdentity } from '../lib/home';
 import { clearOutbox, pendingCount, queue, startOutbox } from '../lib/outbox';
 import { supabaseConfigured } from '../lib/supabase';
 import { AlertPrefsEditor } from '../dash/AlertPrefs';
@@ -181,7 +183,7 @@ export default function SensorPage() {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-type Tab = 'listen' | 'sounds' | 'settings';
+type Tab = 'listen' | 'sounds' | 'ask' | 'settings';
 type SheetKind = { kind: 'teach'; name?: string } | { kind: 'more'; sound: SoundRow } | { kind: 'calibrate' } | null;
 
 /** Recent detections kept in memory, so a "Wrong?" from any screen can become a negative example. */
@@ -239,6 +241,9 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
   }, [h]);
   const reloadNegatives = useCallback(() => listNegatives(h).then(setNegRows).catch(() => {}), [h]);
   const reloadDevices = useCallback(() => listDevices(h).then(setDevices).catch(() => {}), [h]);
+  // The name can be changed elsewhere (dashboard, chat): the server row wins.
+  const myName = devices.find((d) => d.id === identity.deviceId)?.name || identity.name;
+  useEffect(() => updateSensorName(identity.deviceId, myName), [identity.deviceId, myName]);
 
   useEffect(() => {
     getHome(h)
@@ -384,14 +389,14 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
           createdAt: alert.ts,
           speak: heardBy === identity.deviceId, // only the phone that heard it speaks
           spokenEn: alertMessage(alert, rule, namesRef.current, 'en'),
-          source: devicesRef.current.find((d) => d.id === heardBy)?.name ?? identity.name,
+          source: devicesRef.current.find((d) => d.id === heardBy)?.name ?? myName,
           group: rule.id,
           roomId: heardBy,
           vibe: vibeOf(rule),
         });
       }
     },
-    [identity.homeId, identity.deviceId, identity.name, raise],
+    [identity.homeId, identity.deviceId, myName, raise],
   );
 
   const allRules = useMemo(() => rules.map((r) => r.rule), [rules]);
@@ -639,7 +644,7 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
           <div className="flex items-center gap-2">
             <MiniGhost size={30} />
             <div>
-              <p className="text-lg font-extrabold leading-tight">{identity.name}</p>
+              <p className="text-lg font-extrabold leading-tight">{myName}</p>
               <p className="text-sm text-haze">{home?.name ?? ''}</p>
             </div>
           </div>
@@ -823,6 +828,14 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
           </section>
         )}
 
+        {tab === 'ask' && (
+          <section className="h-[calc(100dvh-230px)] min-h-[380px]">
+            <HomeDataProvider sensor={identity}>
+              <ChatPanel compact />
+            </HomeDataProvider>
+          </section>
+        )}
+
         {tab === 'settings' && (
           <section className="flex flex-col gap-5">
             <div className="flex flex-col gap-2 rounded-3xl bg-card p-5">
@@ -873,7 +886,7 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
                 icon={<Icon name="bell" size={20} />}
                 onClick={() => {
                   unlockSpeech(' ', VOICE[lang]);
-                  raise({ id: crypto.randomUUID(), severity: 'warning', message: t('testAlertMsg'), subject: 'Betaal', createdAt: Date.now(), source: identity.name, roomId: identity.deviceId });
+                  raise({ id: crypto.randomUUID(), severity: 'warning', message: t('testAlertMsg'), subject: 'Betaal', createdAt: Date.now(), source: myName, roomId: identity.deviceId });
                 }}
               >
                 {t('testAlert')}
@@ -898,11 +911,12 @@ function BetaalScreen({ identity, busy, note, onReset }: { identity: SensorIdent
         )}
       </div>
 
-      <nav aria-label={t('mainNav')} className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-wall bg-deep/95 px-2 pb-[max(env(safe-area-inset-bottom),10px)] pt-1.5 backdrop-blur">
+      <nav aria-label={t('mainNav')} className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-wall bg-deep/95 px-2 pb-[max(env(safe-area-inset-bottom),10px)] pt-1.5 backdrop-blur">
         {(
           [
             ['listen', 'wave', 'tabListen'],
             ['sounds', 'bell', 'tabTeach'],
+            ['ask', 'chat', 'tabAsk'],
             ['settings', 'settings', 'navSettings'],
           ] as const
         ).map(([id, icon, key]) => (

@@ -374,7 +374,7 @@ export async function addNegativeRow(homeId: string, soundId: string, embedding:
 
 // ── Realtime ─────────────────────────────────────────────────────────────────
 
-type Table = 'sounds' | 'machines' | 'rules' | 'alerts' | 'events' | 'homes' | 'devices' | 'feedback' | 'sound_negatives';
+type Table = 'sounds' | 'machines' | 'rules' | 'alerts' | 'events' | 'homes' | 'devices' | 'feedback' | 'sound_negatives' | 'chats' | 'chat_messages';
 
 export interface Change<T> {
   type: 'INSERT' | 'UPDATE' | 'DELETE';

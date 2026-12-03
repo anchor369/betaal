@@ -614,6 +614,13 @@ export const en = {
   sugBetaals: 'Which Betaals are online?',
   teachAsked: 'The dashboard asked to teach “{name}” on this Betaal.',
   teachStart: 'Start teaching',
+  chatNew: 'New chat',
+  chatList: 'Your chats',
+  chatNoChats: 'No chats yet. Ask something to start one.',
+  chatDelete: 'Delete chat {name}',
+  chatDeleteYes: 'Delete',
+  chatLocalOnly: 'Chats are not syncing right now. They are kept on this screen.',
+  tabAsk: 'Ask',
 };
 
 export type Dict = Record<keyof typeof en, string>;
