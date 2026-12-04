@@ -23,7 +23,7 @@
   - [x] 3.1 `scripts/rule-cases.json` with at least 15 cases (5 en, 5 hi, 5 kn including romanised) using the items Cooker whistle, Doorbell, Washing machine and Water pump
   - [x] 3.2 `scripts/eval-rules.ts`: calls the base URL from argv (default https://betaal.vercel.app), runs `finalizeCompiled`, and prints an accuracy table
   - _Requirements: 4_
-- [ ] 4. Deploy + test on phone: speak a Kannada rule, confirm, trigger it with the real cooker; run the eval against the live endpoint and record the accuracy in the README
+- [x] 4. Deploy + test on phone: speak a Kannada rule, confirm, trigger it with the real cooker; run the eval against the live endpoint and record the accuracy in the README
 
 ## Task Dependency Graph
 

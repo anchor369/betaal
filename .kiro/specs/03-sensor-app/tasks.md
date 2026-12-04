@@ -23,5 +23,5 @@
 
 - [ ] 5. Sensor UI
   - [x] 5.1 `SensorPage` big-status layout per design.md steering (avatar, items, states), wake-lock + charging banners
-  - [ ] 5.2 Build passes; deploy; pair the Nothing Phone from laptop dashboard and see events in Supabase table editor
+  - [x] 5.2 Build passes; deploy; pair the Nothing Phone from laptop dashboard and see events in Supabase table editor
   - _Requirements: 3_

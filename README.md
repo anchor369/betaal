@@ -83,7 +83,7 @@ Kiro was used spec-first: every feature started as `requirements.md` → `design
 - **Steering** (`.kiro/steering/`): product story and principles, design system, tech stack, structure, dev environment (Windows / PowerShell rules).
 - **Hook** (`.kiro/hooks/core-tests-on-save.kiro.hook`): every edit in `packages/core` runs the unit and property tests; failures are fixed in code, and bugs found by properties are logged.
 - **Property-based testing:** 437 tests in `packages/core` with fast-check. [`docs/pbt-findings.md`](docs/pbt-findings.md) records 7 real bugs found this way, e.g. a rule's "once per run" flag going stale across runs, a sound named `constructor` leaking `Object.prototype` into alert text, and a resampler dropping a sample at exact chunk boundaries (48 kHz → 16 kHz).
-- **Rule compiler accuracy:** **X / 23** sentences in English, Hindi and Kannada compiled to the expected rule against the live endpoint (`npx --yes tsx scripts/eval-rules.ts`).
+- **Rule compiler accuracy:** **23 / 23** sentences in English, Hindi and Kannada compiled to the expected rule against the live endpoint (`npx --yes tsx scripts/eval-rules.ts`).
 - **Honest split:** the pure core (`packages/core`) is Kiro's; the web app, Supabase wiring and the late bug-fix rounds were written with Claude. Design briefs for later specs live in `docs/design/`.
 
 ## Run it yourself

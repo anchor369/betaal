@@ -14,4 +14,4 @@
   - _Requirements: 5_
 - [x] 7. Settings + i18n (en/hi/kn) + first-run empty state with QR
   - _Requirements: 6, 7_
-- [ ] 8. Visual polish pass against design.md steering; build; deploy; check on phone + laptop
+- [x] 8. Visual polish pass against design.md steering; build; deploy; check on phone + laptop
