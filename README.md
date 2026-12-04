@@ -5,7 +5,7 @@
 Betaal turns an old phone from the drawer into a home listener. Teach it any sound (the pressure-cooker whistle, the doorbell, the washing machine's beep), or switch on one it already knows (smoke alarm, baby crying, knocking). When it hears one, every phone and screen in the house flashes, vibrates in that sound's own pattern, speaks in English, Hindi or Kannada, and can push to family phones anywhere. Made first for people who are Deaf or hard of hearing, and for parents living alone.
 
 - **Live app:** https://betaal.vercel.app
-- **Demo video:** _(YouTube link)_
+- **Demo video:** https://youtu.be/aPk6uGMd2sw
 - **Kiroween 2026:** category **Resurrection** (the phone in the drawer, and the machines that can't speak), built with **Kiro**.
 
 > In the Indian folk tale *Vikram aur Betaal*, Betaal is a ghost who rides on King Vikram's shoulder and never stops talking. Our Betaal sits on your shelf and speaks for the machines that can't.
@@ -82,7 +82,7 @@ Kiro was used spec-first: every feature started as `requirements.md` → `design
 
 - **Steering** (`.kiro/steering/`): product story and principles, design system, tech stack, structure, dev environment (Windows / PowerShell rules).
 - **Hook** (`.kiro/hooks/core-tests-on-save.kiro.hook`): every edit in `packages/core` runs the unit and property tests; failures are fixed in code, and bugs found by properties are logged.
-- **Property-based testing:** 437 tests in `packages/core` with fast-check. [`docs/pbt-findings.md`](docs/pbt-findings.md) records 7 real bugs found this way, e.g. a rule's "once per run" flag going stale across runs, a sound named `constructor` leaking `Object.prototype` into alert text, and a resampler dropping a sample at exact chunk boundaries (48 kHz → 16 kHz).
+- **Property-based testing:** 437 tests in `packages/core` with fast-check. [`docs/pbt-findings.md`](docs/pbt-findings.md) logs 11 bugs caught by property tests and spec reviews before they reached a phone, e.g. a rule's "once per run" flag going stale across runs, a sound named `constructor` leaking `Object.prototype` into alert text, and a resampler dropping a sample at exact chunk boundaries (48 kHz → 16 kHz).
 - **Rule compiler accuracy:** **23 / 23** sentences in English, Hindi and Kannada compiled to the expected rule against the live endpoint (`npx --yes tsx scripts/eval-rules.ts`).
 - **Honest split:** the pure core (`packages/core`) is Kiro's; the web app, Supabase wiring and the late bug-fix rounds were written with Claude. Design briefs for later specs live in `docs/design/`.
 
