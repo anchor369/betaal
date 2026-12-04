@@ -75,7 +75,7 @@ Kiro was used spec-first: every feature started as `requirements.md` → `design
 |---|---|---|
 | 01 feasibility spike, 01b bug fixes | YAMNet in the browser, resampler, debounce, background model (01b's UI tasks were superseded by spec 03) | Kiro |
 | 02 rule engine | sound heard, sound count, cycle done, running too long, stopped early: pure and property-tested | Kiro |
-| 03 sensor app, 04 accessible alerts, 05 dashboard | phone app, alert system, dashboard | Designed by myself from Kiro specs |
+| 03 sensor app, 04 accessible alerts, 05 dashboard | phone app, alert system, dashboard | Kiro + External AI Tools |
 | 06 plain-language rules | Gemini compiler, zod validation in core, and an eval set (`scripts/rule-cases.json`) | Kiro |
 | 07 multi-Betaal | fusion, brain election, deterministic alert ids, alert queue | Kiro |
 | 08 feedback learning | wrong examples, threshold ramp, de-duplicated negative list | Kiro |
@@ -84,7 +84,6 @@ Kiro was used spec-first: every feature started as `requirements.md` → `design
 - **Hook** (`.kiro/hooks/core-tests-on-save.kiro.hook`): every edit in `packages/core` runs the unit and property tests; failures are fixed in code, and bugs found by properties are logged.
 - **Property-based testing:** 437 tests in `packages/core` with fast-check. [`docs/pbt-findings.md`](docs/pbt-findings.md) logs 11 bugs caught by property tests and spec reviews before they reached a phone, e.g. a rule's "once per run" flag going stale across runs, a sound named `constructor` leaking `Object.prototype` into alert text, and a resampler dropping a sample at exact chunk boundaries (48 kHz → 16 kHz).
 - **Rule compiler accuracy:** **23 / 23** sentences in English, Hindi and Kannada compiled to the expected rule against the live endpoint (`npx --yes tsx scripts/eval-rules.ts`).
-- **Honest split:** the pure core (`packages/core`) is Kiro's; the web app, Supabase wiring and the late bug-fix round were done by hand and use of other AI tools. Design briefs for later specs live in `docs/design/`.
 
 ## Run it yourself
 
