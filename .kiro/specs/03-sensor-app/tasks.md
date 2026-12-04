@@ -21,7 +21,7 @@
   - [x] 4.2 Heartbeat `last_seen` every 30 s
   - _Requirements: 4.3, 5_
 
-- [ ] 5. Sensor UI
+- [x] 5. Sensor UI
   - [x] 5.1 `SensorPage` big-status layout per design.md steering (avatar, items, states), wake-lock + charging banners
   - [x] 5.2 Build passes; deploy; pair the Nothing Phone from laptop dashboard and see events in Supabase table editor
   - _Requirements: 3_
